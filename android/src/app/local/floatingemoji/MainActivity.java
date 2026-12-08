@@ -18,7 +18,7 @@ import java.util.concurrent.*;
 
 public final class MainActivity extends Activity {
     private static final int PICK_IMAGES = 10;
-    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private Library library;
     private EmojiFolders folders;
     private String activeFolder;
@@ -43,12 +43,12 @@ public final class MainActivity extends Activity {
         try { library.ensure(); }
         catch (IOException e) { status = e.getMessage(); }
         SharedPreferences settings = getSharedPreferences("settings", MODE_PRIVATE);
-        if (!settings.getBoolean("optimizedV1", false)) IO.execute(() -> {
+        if (!settings.getBoolean(Library.MIGRATED_180, false)) IO.execute(() -> {
             int failures = library.optimizeExisting();
-            if (failures == 0) settings.edit().putBoolean("optimizedV1", true).apply();
+            if (failures == 0) settings.edit().putBoolean(Library.MIGRATED_180, true).apply();
             else runOnUiThread(() -> {
                 if (isDestroyed() || isFinishing()) return;
-                status = "기존 이미지 " + failures + "개는 원본 크기를 사용합니다.";
+                status = "기존 이미지 " + failures + "개의 180px 변환을 다음 실행 때 다시 시도합니다.";
                 render();
             });
         });
@@ -160,7 +160,7 @@ public final class MainActivity extends Activity {
     }
 
     private void manageFile(EmojiImage image) {
-        chooseFolder(image);
+        FileActionsActivity.open(this, image, false);
     }
 
     private void showMenu(View anchor) {
@@ -263,7 +263,7 @@ public final class MainActivity extends Activity {
                     try { image.copyToClipboard(this); status = "이미지를 클립보드에 복사했습니다."; }
                     catch (RuntimeException e) { status = "복사할 수 없습니다. 파일을 다시 선택해 주세요."; }
                     render();
-                }).setNeutralButton("폴더 이동", (d, w) -> chooseFolder(image))
+                }).setNeutralButton("폴더 이동", (d, w) -> FileActionsActivity.open(this, image, true))
                 .setNegativeButton("닫기", null).show();
     }
     private void selectFolder(String name) {
@@ -291,17 +291,6 @@ public final class MainActivity extends Activity {
             dialog.dismiss();
             selectFolder(name);
         });
-    }
-    private void chooseFolder(EmojiImage image) {
-        List<String> names = folders.names();
-        new AlertDialog.Builder(this).setTitle("이동할 폴더")
-                .setSingleChoiceItems(names.toArray(new String[0]), names.indexOf(folders.folderOf(image)),
-                        (dialog, index) -> {
-                            folders.move(image, names.get(index));
-                            dialog.dismiss();
-                            status = names.get(index) + " 폴더로 이동했습니다.";
-                            render();
-                        }).setNegativeButton("취소", null).show();
     }
     private void choosePosition() {
         SharedPreferences prefs = getSharedPreferences("settings", MODE_PRIVATE);

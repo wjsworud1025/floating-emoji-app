@@ -29,6 +29,21 @@ package app.local.floatingemoji;
 import java.io.File;
 public class DeviceLogic {
     public static void main(String[] args) throws Exception {
+        if (args.length == 1 && args[0].equals("rename")) {
+            for (String ext : new String[]{".PNG", ".jpeg", ".jpg", ".gif"}) {
+                String old = "old.name" + ext;
+                if (!ImageName.stem(old).equals("old.name")
+                        || !ImageName.withStem(old, "  새 이름  ").equals("새 이름" + ext))
+                    throw new AssertionError("extension or stem");
+            }
+            for (String invalid : new String[]{" ", ".hidden", "../name", "a/b", "x".repeat(81)}) {
+                try {
+                    ImageName.withStem("old.gif", invalid);
+                    throw new AssertionError("invalid name accepted");
+                } catch (java.io.IOException expected) {}
+            }
+            return;
+        }
         if (args.length == 1 && args[0].equals("drag")) {
             FloatingIconGesture g = new FloatingIconGesture();
             g.start(20, 30, 100, 200, 8);
@@ -68,7 +83,8 @@ public class DeviceLogic {
 }
 """, encoding="utf-8")
         subprocess.run([javac, "-encoding", "UTF-8", "-d", cls.dir, JAVA_SRC / "GifScaler.java",
-                        JAVA_SRC / "KeyboardSettling.java", JAVA_SRC / "FloatingIconGesture.java", harness], check=True)
+                        JAVA_SRC / "KeyboardSettling.java", JAVA_SRC / "FloatingIconGesture.java",
+                        JAVA_SRC / "ImageName.java", harness], check=True)
 
     def run_java(self, *args):
         subprocess.run([self.java, "-cp", self.dir, "app.local.floatingemoji.DeviceLogic", *args], check=True)
@@ -79,11 +95,14 @@ public class DeviceLogic {
     def test_floating_icon_drag(self):
         self.run_java("drag")
 
+    def test_edit_image_name(self):
+        self.run_java("rename")
+
     def assert_scaled(self, source, edge):
         result = self.dir / "scaled.gif"
         self.run_java(source, result, str(edge))
         with Image.open(source) as before, Image.open(result) as after:
-            self.assertLessEqual(max(after.size), edge)
+            self.assertEqual(max(after.size), min(max(before.size), edge))
             self.assertEqual(before.n_frames, after.n_frames)
             self.assertEqual(before.info.get("loop"), after.info.get("loop"))
             for n in range(before.n_frames):
@@ -104,7 +123,7 @@ public class DeviceLogic {
                     self.assertIsNone(ImageChops.difference(a,b).getbbox(), (n, background))
 
     def test_fixture_frames(self):
-        self.assert_scaled(ROOT / "fixtures/poc-motion.gif", 96)
+        self.assert_scaled(ROOT / "fixtures/poc-motion.gif", 180)
 
     def test_interlace_and_large_dictionary(self):
         rng = random.Random(702)

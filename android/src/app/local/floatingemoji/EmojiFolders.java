@@ -29,11 +29,15 @@ final class EmojiFolders {
     }
 
     void move(EmojiImage image, String name) {
-        prefs.edit().putString("image:" + image.name(), name).apply();
+        prefs.edit().putString("image:" + image.id(), name).apply();
     }
 
     String folderOf(EmojiImage image) {
-        return prefs.getString("image:" + image.name(), DEFAULT);
+        return prefs.getString("image:" + image.id(), DEFAULT);
+    }
+
+    void forget(EmojiImage image) {
+        prefs.edit().remove("image:" + image.id()).apply();
     }
 
     List<EmojiImage> in(String name, List<EmojiImage> images) {

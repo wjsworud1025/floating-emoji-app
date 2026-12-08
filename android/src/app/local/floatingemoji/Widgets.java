@@ -64,7 +64,7 @@ final class Widgets {
         return scroll;
     }
 
-    static ListView files(Context c, List<EmojiImage> files, Pick pick) {
+    static ListView files(Context c, List<EmojiImage> files, Pick pick, Pick manage) {
         ListView list = new ListView(c);
         list.setAdapter(new BaseAdapter() {
             public int getCount() { return files.size(); }
@@ -88,6 +88,10 @@ final class Widgets {
             }
         });
         list.setOnItemClickListener((parent, view, position, id) -> pick.select(files.get(position)));
+        list.setOnItemLongClickListener((parent, view, position, id) -> {
+            manage.select(files.get(position));
+            return true;
+        });
         return list;
     }
 }
