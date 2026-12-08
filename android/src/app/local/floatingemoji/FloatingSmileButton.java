@@ -13,14 +13,14 @@ final class FloatingSmileButton extends ImageButton {
     private ValueAnimator bounce;
     private float offsetDp;
 
-    FloatingSmileButton(Context context) {
+    FloatingSmileButton(Context context, FloatingIcon icon) {
         super(context);
         density = getResources().getDisplayMetrics().density;
         setBackground(null);
         setStateListAnimator(null);
         setPadding(0, 0, 0, 0);
         setScaleType(ScaleType.CENTER);
-        setImageResource(R.drawable.floating_smile);
+        setImageResource(icon.drawable);
         setAlpha(0.8f);
         setContentDescription("이모지 보관함 열기. 길게 눌러 위치 이동");
         moveRing.setStyle(Paint.Style.STROKE);

@@ -51,6 +51,11 @@ public final class FloatingService extends AccessibilityService
     }
     @Override public void onSharedPreferenceChanged(SharedPreferences preferences, String key) {
         if (!allowed(this)) { hide(); disableSelf(); }
+        else if (FloatingIcon.KEY.equals(key)) {
+            FloatingIcon icon = FloatingIcon.selected(preferences);
+            if (overlay instanceof FloatingSmileButton) ((FloatingSmileButton) overlay).setImageResource(icon.drawable);
+            else if (overlay instanceof FloatingFolderPanel) ((FloatingFolderPanel) overlay).setIcon(icon);
+        }
         else if ("overlayPosition".equals(key) || "overlayX".equals(key) || "overlayY".equals(key)) {
             handler.removeCallbacks(refresh);
             handler.post(refresh);
@@ -171,13 +176,13 @@ public final class FloatingService extends AccessibilityService
         owner = t.editor;
         expanded = panel;
         if (panel) {
-            overlay = new FloatingFolderPanel(this, folders, new Library(this).images(), this::paste, image -> {
+            overlay = new FloatingFolderPanel(this, FloatingIcon.selected(prefs), folders, new Library(this).images(), this::paste, image -> {
                 Target current = target();
                 if (current != null && current.editor.equals(owner)) FileActionsActivity.open(this, image, false);
                 hide();
             }, () -> { hide(); update(); }, this::update);
         } else {
-            FloatingSmileButton button = new FloatingSmileButton(this);
+            FloatingSmileButton button = new FloatingSmileButton(this, FloatingIcon.selected(prefs));
             button.setOnTouchListener(this::touchIcon);
             button.setOnClickListener(v -> {
                 Target current = target();

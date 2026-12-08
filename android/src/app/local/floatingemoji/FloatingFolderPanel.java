@@ -20,7 +20,7 @@ final class FloatingFolderPanel extends LinearLayout {
     private final TextView title;
     private int heightDp;
 
-    FloatingFolderPanel(Context c, EmojiFolders folders, List<EmojiImage> images,
+    FloatingFolderPanel(Context c, FloatingIcon icon, EmojiFolders folders, List<EmojiImage> images,
             Widgets.Pick paste, Widgets.Pick manage, Runnable close, Runnable resize) {
         super(c);
         this.paste = paste;
@@ -44,7 +44,7 @@ final class FloatingFolderPanel extends LinearLayout {
         header.setGravity(Gravity.CENTER_VERTICAL);
         int touch = Widgets.dp(c, 48);
         smile = new ImageView(c);
-        smile.setImageResource(R.drawable.floating_smile);
+        setIcon(icon);
         smile.setScaleType(ImageView.ScaleType.FIT_CENTER);
         int inset = Widgets.dp(c, 12);
         smile.setPadding(inset, inset, inset, inset);
@@ -89,6 +89,10 @@ final class FloatingFolderPanel extends LinearLayout {
         });
         folderList.setOnItemClickListener((p, v, i, id) -> showGrid(names.get(i)));
         showFolders();
+    }
+
+    void setIcon(FloatingIcon icon) {
+        smile.setImageResource(icon.drawable);
     }
 
     int preferredHeightDp() { return heightDp; }

@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.*;
 import android.content.*;
 import android.net.Uri;
+import android.graphics.drawable.Drawable;
 import android.graphics.Color;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -165,6 +166,7 @@ public final class MainActivity extends Activity {
 
     private void showMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add("플로팅 아이콘 선택").setOnMenuItemClickListener(item -> { chooseIcon(); return true; });
         menu.getMenu().add("플로팅 위치").setOnMenuItemClickListener(item -> { choosePosition(); return true; });
         boolean enabled = serviceEnabled() && FloatingService.allowed(this);
         menu.getMenu().add(enabled ? "카카오톡 핫키 설정 · 켜짐" : "카카오톡 핫키 설정")
@@ -293,12 +295,37 @@ public final class MainActivity extends Activity {
             selectFolder(name);
         });
     }
+    private void chooseIcon() {
+        SharedPreferences prefs = getSharedPreferences("settings", MODE_PRIVATE);
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this);
+        ArrayAdapter<FloatingIcon> choices = new ArrayAdapter<FloatingIcon>(dialog.getContext(),
+                android.R.layout.simple_list_item_single_choice, FloatingIcon.values()) {
+            @Override public View getView(int position, View recycled, ViewGroup parent) {
+                CheckedTextView row = (CheckedTextView) super.getView(position, recycled, parent);
+                Drawable icon = getContext().getDrawable(getItem(position).drawable).mutate();
+                int size = Widgets.dp(getContext(), 34);
+                icon.setBounds(0, 0, size, size);
+                row.setCompoundDrawablesRelative(icon, null, null, null);
+                row.setCompoundDrawablePadding(Widgets.dp(getContext(), 16));
+                return row;
+            }
+        };
+        dialog.setTitle("플로팅 아이콘 선택")
+                .setSingleChoiceItems(choices, choices.getPosition(FloatingIcon.selected(prefs)), (picker, index) -> {
+                    FloatingIcon selected = choices.getItem(index);
+                    selected.select(prefs);
+                    picker.dismiss();
+                    status = "플로팅 아이콘 · " + selected.label;
+                    render();
+                }).setNegativeButton("취소", null).show();
+    }
+
     private void choosePosition() {
         SharedPreferences prefs = getSharedPreferences("settings", MODE_PRIVATE);
         String[] choices = {"왼쪽 · 키보드 가까이", "가운데 · 키보드 가까이", "오른쪽 · 키보드 가까이",
                 "왼쪽 · 중간 높이", "가운데 · 중간 높이", "오른쪽 · 중간 높이",
                 "왼쪽 · 높게", "가운데 · 높게", "오른쪽 · 높게"};
-        TextView guide = Widgets.text(this, "카카오톡에서 웃는 얼굴을 길게 누르세요. 얼굴 둘레에 테두리가 나타나면 원하는 위치로 끌고 손을 떼세요.", 15, false);
+        TextView guide = Widgets.text(this, "카카오톡에서 플로팅 아이콘을 길게 누르세요. 아이콘 둘레에 테두리가 나타나면 원하는 위치로 끌고 손을 떼세요.", 15, false);
         int padding = Widgets.dp(this, 16);
         guide.setPadding(padding, padding, padding, 0);
         new AlertDialog.Builder(this).setTitle("플로팅 버튼 위치").setView(guide)
