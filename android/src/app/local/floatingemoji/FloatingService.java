@@ -20,6 +20,8 @@ public final class FloatingService extends AccessibilityService
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refresh = this::update;
     private final KeyboardSettling keyboard = new KeyboardSettling();
+    private final FloatingIconGesture gesture = new FloatingIconGesture();
+    private final Rect iconRange = new Rect();
     private EmojiFolders folders;
     private String activeFolder;
     private View overlay;
@@ -28,6 +30,12 @@ public final class FloatingService extends AccessibilityService
     private int lastX, lastY, lastHeight, lastWidth;
     private WindowManager windows;
     private SharedPreferences prefs;
+    private final Runnable longPress = () -> {
+        if (overlay instanceof Button && gesture.activate()) {
+            ((Button) overlay).setText("이동 중");
+            overlay.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        }
+    };
 
     static boolean allowed(Context c) {
         return c.getSharedPreferences("settings", MODE_PRIVATE).getBoolean("enabled", false);
@@ -43,7 +51,10 @@ public final class FloatingService extends AccessibilityService
     }
     @Override public void onSharedPreferenceChanged(SharedPreferences preferences, String key) {
         if (!allowed(this)) { hide(); disableSelf(); }
-        else if ("overlayPosition".equals(key)) update();
+        else if ("overlayPosition".equals(key) || "overlayX".equals(key) || "overlayY".equals(key)) {
+            handler.removeCallbacks(refresh);
+            handler.post(refresh);
+        }
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if (windows == null) return;
@@ -104,14 +115,17 @@ public final class FloatingService extends AccessibilityService
     }
     private int dp(int value) { return Widgets.dp(this, value); }
     private WindowManager.LayoutParams layout(int keyboardTop, boolean panel) {
-        Rect bounds = windows.getCurrentWindowMetrics().getBounds();
-        int bottom = keyboardTop - dp(58); // Leave the chat composer and send control accessible.
-        android.graphics.Insets safe = windows.getCurrentWindowMetrics().getWindowInsets()
+        WindowMetrics metrics = windows.getCurrentWindowMetrics();
+        Rect bounds = metrics.getBounds();
+        android.graphics.Insets safe = metrics.getWindowInsets()
                 .getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        // Leave the chat composer and send control accessible.
+        int availableBottom = Math.min(keyboardTop - bounds.top - dp(58), bounds.height() - safe.bottom);
         int safeTop = safe.top;
         int position = prefs.getInt("overlayPosition", 0);
-        int rise = dp(64 * (position / 3));
-        bottom -= Math.min(rise, Math.max(0, bottom - safeTop - dp(panel ? 180 : 48) - dp(8)));
+        boolean custom = prefs.contains("overlayX") && prefs.contains("overlayY");
+        int rise = custom ? 0 : dp(64 * (position / 3));
+        int bottom = availableBottom - Math.min(rise, Math.max(0, availableBottom - safeTop - dp(panel ? 180 : 48) - dp(8)));
         int height = panel ? Math.min(dp(300), bottom - safeTop - dp(8)) : dp(48);
         if (height < dp(panel ? 168 : 48) || bottom - height < safeTop) return null;
         int available = bounds.width() - safe.left - safe.right - dp(16);
@@ -123,8 +137,19 @@ public final class FloatingService extends AccessibilityService
                     | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
         p.setFitInsetsTypes(0);
         p.gravity = Gravity.TOP | Gravity.LEFT;
-        p.x = safe.left + dp(8) + (available - p.width) * (position % 3) / 2;
-        p.y = bottom - height;
+        int left = safe.left + dp(8), right = left + available - p.width;
+        int lowest = availableBottom - height;
+        if (!panel) iconRange.set(left, safeTop, right, lowest);
+        if (gesture.isDragging() && !panel) {
+            p.x = FloatingIconGesture.clamp(gesture.x, left, right);
+            p.y = FloatingIconGesture.clamp(gesture.y, safeTop, lowest);
+        } else if (custom) {
+            p.x = left + Math.round((right - left) * prefs.getFloat("overlayX", 0));
+            p.y = safeTop + Math.round((lowest - safeTop) * prefs.getFloat("overlayY", 1));
+        } else {
+            p.x = left + (right - left) * (position % 3) / 2;
+            p.y = bottom - height;
+        }
         return p;
     }
     private void track(WindowManager.LayoutParams p) {
@@ -158,7 +183,8 @@ public final class FloatingService extends AccessibilityService
             overlay = body;
         } else {
             Button button = Widgets.button(this, "보관함", true);
-            button.setContentDescription("이모지 보관함 열기");
+            button.setContentDescription("이모지 보관함 열기. 길게 눌러 위치 이동");
+            button.setOnTouchListener(this::touchIcon);
             button.setOnClickListener(v -> {
                 Target current = target();
                 if (current != null && current.editor.equals(owner)) show(current, true);
@@ -168,6 +194,54 @@ public final class FloatingService extends AccessibilityService
         }
         track(p);
         windows.addView(overlay, p);
+    }
+    private boolean touchIcon(View button, MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                gesture.start(event.getRawX(), event.getRawY(), lastX, lastY,
+                        ViewConfiguration.get(this).getScaledTouchSlop());
+                handler.postAtTime(longPress, event.getDownTime() + ViewConfiguration.getLongPressTimeout());
+                break;
+            case MotionEvent.ACTION_MOVE:
+            case MotionEvent.ACTION_UP:
+                gesture.move(event.getRawX(), event.getRawY());
+                if (gesture.isDragging()) {
+                    WindowManager.LayoutParams p = (WindowManager.LayoutParams) button.getLayoutParams();
+                    p.x = FloatingIconGesture.clamp(gesture.x, iconRange.left, iconRange.right);
+                    p.y = FloatingIconGesture.clamp(gesture.y, iconRange.top, iconRange.bottom);
+                    if (p.x != lastX || p.y != lastY) {
+                        track(p);
+                        windows.updateViewLayout(button, p);
+                    }
+                }
+                if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                    boolean tap = gesture.isTap();
+                    if (gesture.isDragging()) {
+                        update(); // Discard the drop if focus or keyboard geometry changed.
+                        if (button != overlay) return true;
+                        float x = FloatingIconGesture.fraction(lastX, iconRange.left, iconRange.right,
+                                prefs.getFloat("overlayX", (prefs.getInt("overlayPosition", 0) % 3) / 2f));
+                        float y = FloatingIconGesture.fraction(lastY, iconRange.top, iconRange.bottom,
+                                prefs.getFloat("overlayY", 1));
+                        prefs.edit().putFloat("overlayX", x).putFloat("overlayY", y).apply();
+                    }
+                    endGesture();
+                    if (tap) button.performClick();
+                }
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+            case MotionEvent.ACTION_CANCEL:
+                boolean restore = gesture.isDragging();
+                endGesture();
+                if (restore) update();
+                break;
+        }
+        return true;
+    }
+    private void endGesture() {
+        handler.removeCallbacks(longPress);
+        if (gesture.isDragging() && overlay instanceof Button) ((Button) overlay).setText("보관함");
+        gesture.end();
     }
     private void paste(EmojiImage image) {
         Target current = target();
@@ -190,6 +264,7 @@ public final class FloatingService extends AccessibilityService
         }
     }
     private void hide() {
+        endGesture();
         if (overlay != null) windows.removeViewImmediate(overlay);
         overlay = null;
         owner = null;
