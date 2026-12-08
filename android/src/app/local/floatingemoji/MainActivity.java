@@ -216,7 +216,7 @@ public final class MainActivity extends Activity {
         String[] choices = {"왼쪽 · 키보드 가까이", "가운데 · 키보드 가까이", "오른쪽 · 키보드 가까이",
                 "왼쪽 · 중간 높이", "가운데 · 중간 높이", "오른쪽 · 중간 높이",
                 "왼쪽 · 높게", "가운데 · 높게", "오른쪽 · 높게"};
-        TextView guide = Widgets.text(this, "카카오톡에서 보관함 버튼을 길게 누르세요. ‘이동 중’이 보이면 원하는 위치로 끌고 손을 떼세요.", 15, false);
+        TextView guide = Widgets.text(this, "카카오톡에서 웃는 얼굴을 길게 누르세요. 얼굴 둘레에 테두리가 나타나면 원하는 위치로 끌고 손을 떼세요.", 15, false);
         int padding = Widgets.dp(this, 16);
         guide.setPadding(padding, padding, padding, 0);
         new AlertDialog.Builder(this).setTitle("플로팅 버튼 위치").setView(guide)
