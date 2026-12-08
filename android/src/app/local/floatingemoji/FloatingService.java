@@ -11,7 +11,6 @@ import android.os.SystemClock;
 import android.view.*;
 import android.view.accessibility.*;
 import android.widget.*;
-import java.util.List;
 
 public final class FloatingService extends AccessibilityService
         implements SharedPreferences.OnSharedPreferenceChangeListener {
@@ -23,16 +22,18 @@ public final class FloatingService extends AccessibilityService
     private final FloatingIconGesture gesture = new FloatingIconGesture();
     private final Rect iconRange = new Rect();
     private EmojiFolders folders;
-    private String activeFolder;
     private View overlay;
     private AccessibilityNodeInfo owner;
+    private AccessibilityNodeInfo keyboardEditor;
+    private boolean entranceShown;
     private boolean expanded;
     private int lastX, lastY, lastHeight, lastWidth;
     private WindowManager windows;
     private SharedPreferences prefs;
     private final Runnable longPress = () -> {
-        if (overlay instanceof Button && gesture.activate()) {
-            ((Button) overlay).setText("이동 중");
+        if (overlay instanceof FloatingSmileButton && gesture.activate()) {
+            overlay.setSelected(true);
+            overlay.setStateDescription("이동 중");
             overlay.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         }
     };
@@ -44,7 +45,6 @@ public final class FloatingService extends AccessibilityService
         windows = getSystemService(WindowManager.class);
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
         folders = new EmojiFolders(this);
-        activeFolder = prefs.getString("overlayFolder", EmojiFolders.ALL);
         prefs.registerOnSharedPreferenceChangeListener(this);
         if (!allowed(this)) { disableSelf(); return; }
         update();
@@ -95,8 +95,13 @@ public final class FloatingService extends AccessibilityService
     private void update() {
         if (windows == null) return;
         Target t = target();
-        if (t == null) { keyboard.reset(); hide(); return; }
-        if (owner != null && !owner.equals(t.editor)) { keyboard.reset(); hide(); }
+        if (t == null || !t.editor.equals(keyboardEditor)) {
+            keyboard.reset();
+            hide();
+            entranceShown = false;
+            keyboardEditor = t == null ? null : t.editor;
+            if (t == null) return;
+        }
         if (!keyboard.ready(t.keyboardTop, SystemClock.uptimeMillis())) {
             hide();
             handler.removeCallbacks(refresh);
@@ -105,7 +110,7 @@ public final class FloatingService extends AccessibilityService
         }
         if (overlay == null) show(t, false);
         else {
-            WindowManager.LayoutParams layout = layout(t.keyboardTop, expanded);
+            WindowManager.LayoutParams layout = layout(t.keyboardTop);
             if (layout == null) { hide(); return; }
             if (layout.x != lastX || layout.y != lastY || layout.height != lastHeight || layout.width != lastWidth) {
                 track(layout);
@@ -114,7 +119,8 @@ public final class FloatingService extends AccessibilityService
         }
     }
     private int dp(int value) { return Widgets.dp(this, value); }
-    private WindowManager.LayoutParams layout(int keyboardTop, boolean panel) {
+    private WindowManager.LayoutParams layout(int keyboardTop) {
+        boolean panel = overlay instanceof FloatingFolderPanel;
         WindowMetrics metrics = windows.getCurrentWindowMetrics();
         Rect bounds = metrics.getBounds();
         android.graphics.Insets safe = metrics.getWindowInsets()
@@ -125,13 +131,15 @@ public final class FloatingService extends AccessibilityService
         int position = prefs.getInt("overlayPosition", 0);
         boolean custom = prefs.contains("overlayX") && prefs.contains("overlayY");
         int rise = custom ? 0 : dp(64 * (position / 3));
-        int bottom = availableBottom - Math.min(rise, Math.max(0, availableBottom - safeTop - dp(panel ? 180 : 48) - dp(8)));
-        int height = panel ? Math.min(dp(300), bottom - safeTop - dp(8)) : dp(48);
-        if (height < dp(panel ? 168 : 48) || bottom - height < safeTop) return null;
+        int iconSize = dp(FloatingSmileButton.TOUCH_SIZE_DP);
+        int bottom = availableBottom - Math.min(rise, Math.max(0, availableBottom - safeTop - (panel ? dp(180) : iconSize) - dp(8)));
+        int height = panel ? Math.min(dp(((FloatingFolderPanel) overlay).preferredHeightDp()),
+                bottom - safeTop - dp(8)) : iconSize;
+        if (height < (panel ? dp(168) : iconSize) || bottom - height < safeTop) return null;
         int available = bounds.width() - safe.left - safe.right - dp(16);
-        if (available < dp(88)) return null;
+        if (available < (panel ? dp(88) : iconSize)) return null;
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
-                panel ? Math.min(dp(320), available) : dp(88), height,
+                panel ? Math.min(dp(288), available) : iconSize, height,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                     | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
@@ -159,35 +167,17 @@ public final class FloatingService extends AccessibilityService
         lastWidth = p.width;
     }
     private void show(Target t, boolean panel) {
-        WindowManager.LayoutParams p = layout(t.keyboardTop, panel);
-        if (p == null) { hide(); return; }
         hide();
         owner = t.editor;
         expanded = panel;
         if (panel) {
-            LinearLayout body = Widgets.column(this, 8);
-            body.setBackground(Widgets.shape(this, Widgets.PAPER, 14));
-            Button close = Widgets.button(this, "내 보관함 닫기", false);
-            close.setOnClickListener(v -> { hide(); update(); });
-            body.addView(close);
-            body.addView(Widgets.folders(this, folders, activeFolder, name -> {
-                Target current = target();
-                if (current == null || !current.editor.equals(owner)) { hide(); return; }
-                activeFolder = name;
-                prefs.edit().putString("overlayFolder", name).apply();
-                show(current, true);
-            }));
-            List<EmojiImage> files = folders.in(activeFolder, new Library(this).images());
-            if (files.isEmpty()) body.addView(Widgets.text(this, "이 폴더에 이미지가 없습니다.", 16, false));
-            else body.addView(Widgets.files(this, files, this::paste, image -> {
+            overlay = new FloatingFolderPanel(this, folders, new Library(this).images(), this::paste, image -> {
                 Target current = target();
                 if (current != null && current.editor.equals(owner)) FileActionsActivity.open(this, image, false);
                 hide();
-            }), new LinearLayout.LayoutParams(-1, 0, 1));
-            overlay = body;
+            }, () -> { hide(); update(); }, this::update);
         } else {
-            Button button = Widgets.button(this, "보관함", true);
-            button.setContentDescription("이모지 보관함 열기. 길게 눌러 위치 이동");
+            FloatingSmileButton button = new FloatingSmileButton(this);
             button.setOnTouchListener(this::touchIcon);
             button.setOnClickListener(v -> {
                 Target current = target();
@@ -196,12 +186,25 @@ public final class FloatingService extends AccessibilityService
             });
             overlay = button;
         }
+        WindowManager.LayoutParams p = layout(t.keyboardTop);
+        if (p == null) {
+            overlay = null; // The new view hasn't been attached.
+            owner = null;
+            expanded = false;
+            if (panel) show(t, false);
+            return;
+        }
         track(p);
         windows.addView(overlay, p);
+        if (!panel && !entranceShown) {
+            entranceShown = true;
+            ((FloatingSmileButton) overlay).playEntrance();
+        }
     }
     private boolean touchIcon(View button, MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                ((FloatingSmileButton) button).settle();
                 gesture.start(event.getRawX(), event.getRawY(), lastX, lastY,
                         ViewConfiguration.get(this).getScaledTouchSlop());
                 handler.postAtTime(longPress, event.getDownTime() + ViewConfiguration.getLongPressTimeout());
@@ -244,7 +247,10 @@ public final class FloatingService extends AccessibilityService
     }
     private void endGesture() {
         handler.removeCallbacks(longPress);
-        if (gesture.isDragging() && overlay instanceof Button) ((Button) overlay).setText("보관함");
+        if (gesture.isDragging() && overlay != null) {
+            overlay.setSelected(false);
+            overlay.setStateDescription(null);
+        }
         gesture.end();
     }
     private void paste(EmojiImage image) {
@@ -274,7 +280,12 @@ public final class FloatingService extends AccessibilityService
         owner = null;
         expanded = false;
     }
-    @Override public void onInterrupt() { handler.removeCallbacks(refresh); keyboard.reset(); hide(); }
+    @Override public void onInterrupt() {
+        handler.removeCallbacks(refresh);
+        keyboardEditor = null;
+        keyboard.reset();
+        hide();
+    }
     @Override public void onDestroy() {
         handler.removeCallbacks(refresh);
         hide();

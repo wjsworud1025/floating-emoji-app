@@ -17,7 +17,14 @@ public final class EmojiProvider extends ContentProvider {
     @Override public String getType(Uri uri) { return library.selected(uri).mimeType(); }
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         if (!"r".equals(mode)) throw new FileNotFoundException("Read only");
-        return library.selected(uri).openReadOnly();
+        EmojiImage image = library.selected(uri);
+        try { image.prepareForRead(getContext()); }
+        catch (IOException | RuntimeException e) {
+            FileNotFoundException failure = new FileNotFoundException("전송용 이미지를 준비할 수 없습니다.");
+            failure.initCause(e);
+            throw failure;
+        }
+        return image.openReadOnly();
     }
     @Override public Cursor query(Uri uri, String[] projection, String where, String[] args, String sort) {
         EmojiImage image = library.selected(uri);
@@ -26,7 +33,12 @@ public final class EmojiProvider extends ContentProvider {
         MatrixCursor.RowBuilder row = cursor.newRow();
         for (String column : columns) {
             if (OpenableColumns.DISPLAY_NAME.equals(column)) row.add(image.name());
-            else if (OpenableColumns.SIZE.equals(column)) row.add(image.size());
+            else if (OpenableColumns.SIZE.equals(column)) {
+                try {
+                    image.prepareForRead(getContext());
+                    row.add(image.size());
+                } catch (IOException | RuntimeException e) { row.add(null); }
+            }
             else row.add(null);
         }
         return cursor;

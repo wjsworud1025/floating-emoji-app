@@ -4,6 +4,9 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.*;
 import android.content.*;
 import android.net.Uri;
+import android.graphics.Color;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.*;
@@ -18,7 +21,11 @@ public final class MainActivity extends Activity {
     static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private Library library;
     private EmojiFolders folders;
-    private String activeFolder = EmojiFolders.ALL;
+    private String activeFolder;
+    private final OnBackInvokedCallback backToHome = () -> selectFolder(null);
+    private boolean handlesBack;
+    private AbsListView collection;
+    private int homeRow, homeOffset, folderRow, folderOffset;
     private boolean busy;
     private String status = "";
 
@@ -26,16 +33,22 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         library = new Library(this);
         folders = new EmojiFolders(this);
-        activeFolder = getPreferences(MODE_PRIVATE).getString("folder", EmojiFolders.ALL);
+        if (state != null) {
+            activeFolder = state.getString("activeFolder");
+            homeRow = state.getInt("homeRow");
+            homeOffset = state.getInt("homeOffset");
+            folderRow = state.getInt("folderRow");
+            folderOffset = state.getInt("folderOffset");
+        }
         try { library.ensure(); }
         catch (IOException e) { status = e.getMessage(); }
         SharedPreferences settings = getSharedPreferences("settings", MODE_PRIVATE);
-        if (!settings.getBoolean("optimizedV1", false)) IO.execute(() -> {
+        if (!settings.getBoolean(Library.MIGRATED_180, false)) IO.execute(() -> {
             int failures = library.optimizeExisting();
-            if (failures == 0) settings.edit().putBoolean("optimizedV1", true).apply();
+            if (failures == 0) settings.edit().putBoolean(Library.MIGRATED_180, true).apply();
             else runOnUiThread(() -> {
                 if (isDestroyed() || isFinishing()) return;
-                status = "기존 이미지 " + failures + "개는 원본 크기를 사용합니다.";
+                status = "기존 이미지 " + failures + "개의 180px 변환을 다음 실행 때 다시 시도합니다.";
                 render();
             });
         });
@@ -59,7 +72,8 @@ public final class MainActivity extends Activity {
     }
     private void render() {
         LinearLayout root = Widgets.column(this, 0);
-        root.setBackgroundColor(Widgets.PAPER);
+        rememberScroll();
+        root.setBackgroundColor(Color.WHITE);
         int pad = Widgets.dp(this, 18);
         WindowInsetsController controller = getWindow().getInsetsController();
         if (controller != null) controller.setSystemBarsAppearance(
@@ -70,49 +84,122 @@ public final class MainActivity extends Activity {
             v.setPadding(bars.left + pad, bars.top + pad, bars.right + pad, bars.bottom + pad);
             return insets;
         });
-        root.addView(Widgets.text(this, "내 이모지 보관함", 28, true));
-        List<EmojiImage> files = folders.in(activeFolder, library.images());
-        root.addView(Widgets.text(this, activeFolder + " · 이미지 " + files.size() + "개", 15, false));
-        LinearLayout actions = new LinearLayout(this);
-        Button add = Widgets.button(this, "파일 추가", true);
-        Button samples = Widgets.button(this, "시험 파일 추가", false);
-        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, -2, 1);
-        half.setMargins(0, Widgets.dp(this, 14), Widgets.dp(this, 4), Widgets.dp(this, 8));
-        actions.addView(add, half);
-        actions.addView(samples, half);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        if (activeFolder != null) {
+            Button back = LibraryViews.action(this, "‹", LibraryViews.INK);
+            back.setTextSize(28);
+            back.setContentDescription("폴더 목록으로 돌아가기");
+            back.setOnClickListener(v -> selectFolder(null));
+            header.addView(back);
+        }
+        TextView title = LibraryViews.label(this, activeFolder == null ? "내 이모지" : activeFolder, 25, true);
+        title.setAccessibilityHeading(true);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        Button add = LibraryViews.action(this, "+ 파일 추가", LibraryViews.BLUE);
         add.setEnabled(!busy);
-        samples.setEnabled(!busy);
-        add.setOnClickListener(v -> {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
-                    .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                    .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/jpeg", "image/gif", "image/png"});
-            startActivityForResult(intent, PICK_IMAGES);
-        });
-        samples.setOnClickListener(v -> importFiles(null));
-        root.addView(actions);
-        LinearLayout organize = new LinearLayout(this);
-        Button create = Widgets.button(this, "새 폴더", false);
-        Button position = Widgets.button(this, "플로팅 위치", false);
-        organize.addView(create, new LinearLayout.LayoutParams(0, -2, 1));
-        organize.addView(position, new LinearLayout.LayoutParams(0, -2, 1));
-        create.setOnClickListener(v -> createFolder());
-        position.setOnClickListener(v -> choosePosition());
-        root.addView(organize);
-        root.addView(Widgets.folders(this, folders, activeFolder, this::selectFolder));
-        if (!status.isEmpty()) root.addView(Widgets.text(this, status, 14, false));
-        if (files.isEmpty()) {
-            TextView empty = Widgets.text(this, "사진이나 GIF를 추가해 주세요.", 16, false);
+        add.setOnClickListener(v -> pickImages());
+        header.addView(add);
+        Button more = LibraryViews.action(this, "⋮", LibraryViews.INK);
+        more.setContentDescription("보관함 메뉴");
+        more.setOnClickListener(this::showMenu);
+        header.addView(more);
+        root.addView(header);
+
+        List<String> names = folders.names();
+        names.add(0, EmojiFolders.ALL);
+        List<EmojiImage> images = new ArrayList<>(library.images());
+        images.sort(Comparator.comparing(EmojiImage::name, String.CASE_INSENSITIVE_ORDER));
+        if (activeFolder == null) {
+            LinearLayout toolbar = new LinearLayout(this);
+            toolbar.setGravity(Gravity.CENTER_VERTICAL);
+            TextView caption = LibraryViews.label(this, "폴더 및 파일", 15, true);
+            toolbar.addView(caption, new LinearLayout.LayoutParams(0, -2, 1));
+            Button create = LibraryViews.action(this, "+ 새 폴더", LibraryViews.GRAY);
+            create.setOnClickListener(v -> createFolder());
+            toolbar.addView(create);
+            root.addView(toolbar);
+            collection = LibraryViews.home(this, folders, names, images, this::selectFolder,
+                    this::showFile, this::manageFile);
+        } else {
+            root.addView(LibraryViews.tabs(this, names, activeFolder, this::selectFolder));
+            List<EmojiImage> files = folders.in(activeFolder, images);
+            collection = files.isEmpty() ? null : LibraryViews.grid(this, files, this::showFile, this::manageFile);
+        }
+        root.addView(LibraryViews.divider(this), -1, Widgets.dp(this, 1));
+        if (!status.isEmpty()) {
+            TextView feedback = LibraryViews.label(this, status, 14, false);
+            feedback.setSingleLine(false);
+            feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            root.addView(feedback);
+        }
+        if (collection != null) {
+            root.addView(collection, new LinearLayout.LayoutParams(-1, 0, 1));
+            collection.setSelectionFromTop(activeFolder == null ? homeRow : folderRow,
+                    activeFolder == null ? homeOffset : folderOffset);
+        } else {
+            TextView empty = LibraryViews.label(this, "이 폴더에 이미지가 없습니다.", 15, false);
             empty.setGravity(Gravity.CENTER);
             root.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1));
-        } else {
-            root.addView(Widgets.files(this, files, this::showFile,
-                    image -> FileActionsActivity.open(this, image, false)), new LinearLayout.LayoutParams(-1, 0, 1));
         }
-        boolean enabled = serviceEnabled() && FloatingService.allowed(this);
-        Button setup = Widgets.button(this, enabled ? "카카오톡 핫키 설정 · 켜짐" : "카카오톡 핫키 설정", false);
-        setup.setOnClickListener(v -> showSetup());
-        root.addView(setup);
         setContentView(root);
+        if (activeFolder != null && !handlesBack) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, backToHome);
+            handlesBack = true;
+        } else if (activeFolder == null && handlesBack) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backToHome);
+            handlesBack = false;
+        }
+    }
+
+    private void pickImages() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/jpeg", "image/gif", "image/png"});
+        startActivityForResult(intent, PICK_IMAGES);
+    }
+
+    private void manageFile(EmojiImage image) {
+        FileActionsActivity.open(this, image, false);
+    }
+
+    private void showMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add("플로팅 위치").setOnMenuItemClickListener(item -> { choosePosition(); return true; });
+        boolean enabled = serviceEnabled() && FloatingService.allowed(this);
+        menu.getMenu().add(enabled ? "카카오톡 핫키 설정 · 켜짐" : "카카오톡 핫키 설정")
+                .setOnMenuItemClickListener(item -> { showSetup(); return true; });
+        menu.getMenu().add("시험 파일 추가").setEnabled(!busy)
+                .setOnMenuItemClickListener(item -> { importFiles(null); return true; });
+        menu.show();
+    }
+
+    private void rememberScroll() {
+        if (collection == null || collection.getChildCount() == 0) return;
+        int row = collection.getFirstVisiblePosition();
+        int offset = collection.getChildAt(0).getTop() - collection.getListPaddingTop();
+        if (activeFolder == null) {
+            homeRow = row;
+            homeOffset = offset;
+        } else {
+            folderRow = row;
+            folderOffset = offset;
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        rememberScroll();
+        state.putString("activeFolder", activeFolder);
+        state.putInt("homeRow", homeRow);
+        state.putInt("homeOffset", homeOffset);
+        state.putInt("folderRow", folderRow);
+        state.putInt("folderOffset", folderOffset);
+    }
+
+    @Override public void onBackPressed() {
+        if (activeFolder != null) selectFolder(null);
+        else super.onBackPressed();
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -129,7 +216,7 @@ public final class MainActivity extends Activity {
         if (!uris.isEmpty()) importFiles(uris);
     }
     private void importFiles(Set<Uri> uris) {
-        final String destination = EmojiFolders.ALL.equals(activeFolder) ? EmojiFolders.DEFAULT : activeFolder;
+        final String destination = activeFolder == null || EmojiFolders.ALL.equals(activeFolder) ? EmojiFolders.DEFAULT : activeFolder;
         busy = true;
         status = "파일을 읽는 중…";
         render();
@@ -180,8 +267,12 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("닫기", null).show();
     }
     private void selectFolder(String name) {
+        if (Objects.equals(activeFolder, name)) return;
+        rememberScroll();
+        collection = null;
         activeFolder = name;
-        getPreferences(MODE_PRIVATE).edit().putString("folder", name).apply();
+        folderRow = folderOffset = 0;
+        status = "";
         render();
     }
     private void createFolder() {
@@ -206,7 +297,7 @@ public final class MainActivity extends Activity {
         String[] choices = {"왼쪽 · 키보드 가까이", "가운데 · 키보드 가까이", "오른쪽 · 키보드 가까이",
                 "왼쪽 · 중간 높이", "가운데 · 중간 높이", "오른쪽 · 중간 높이",
                 "왼쪽 · 높게", "가운데 · 높게", "오른쪽 · 높게"};
-        TextView guide = Widgets.text(this, "카카오톡에서 보관함 버튼을 길게 누르세요. ‘이동 중’이 보이면 원하는 위치로 끌고 손을 떼세요.", 15, false);
+        TextView guide = Widgets.text(this, "카카오톡에서 웃는 얼굴을 길게 누르세요. 얼굴 둘레에 테두리가 나타나면 원하는 위치로 끌고 손을 떼세요.", 15, false);
         int padding = Widgets.dp(this, 16);
         guide.setPadding(padding, padding, padding, 0);
         new AlertDialog.Builder(this).setTitle("플로팅 버튼 위치").setView(guide)

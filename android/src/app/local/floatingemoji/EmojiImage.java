@@ -11,6 +11,7 @@ import android.os.ParcelFileDescriptor;
 import android.os.PersistableBundle;
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.util.Locale;
 
 /** Stable identity for a private original and its optional optimized, read-only attachment. */
@@ -34,6 +35,15 @@ final class EmojiImage {
     String name() { return displayName; }
     String id() { return file.getName(); }
     long size() { return payload().length(); }
+    void prepareForRead(Context context) throws IOException {
+        // The floating library can be opened before the home screen finishes upgrading.
+        if (!context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                .getBoolean(Library.MIGRATED_180, false)) {
+            synchronized (Library.class) {
+                ImageOptimizer.prepareExisting(file, optimizedFile(file));
+            }
+        }
+    }
     boolean exists() { return file.isFile(); }
     String mimeType() { return mimeForName(id()); }
 

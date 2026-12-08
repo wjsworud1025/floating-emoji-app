@@ -10,6 +10,7 @@ import java.io.*;
 import java.util.*;
 
 final class Library {
+    static final String MIGRATED_180 = "optimized180V2";
     private final File folder;
     private final SharedPreferences labels;
 
@@ -34,8 +35,11 @@ final class Library {
         File[] originals = folder.listFiles(f -> f.isFile() && EmojiImage.mimeForName(f.getName()) != null);
         if (originals == null) return 1;
         for (File original : originals) {
-            try { ImageOptimizer.prepareExisting(original, EmojiImage.optimizedFile(original)); }
-            catch (IOException | RuntimeException e) { failures++; }
+            synchronized (Library.class) {
+                if (!original.isFile()) continue;
+                try { ImageOptimizer.prepareExisting(original, EmojiImage.optimizedFile(original)); }
+                catch (IOException | RuntimeException e) { failures++; }
+            }
         }
         return failures;
     }
