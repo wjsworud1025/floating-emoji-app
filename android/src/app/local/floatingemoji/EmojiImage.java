@@ -25,12 +25,17 @@ final class EmojiImage {
         return new File(new File(original.getParentFile(), ".optimized-v1"), original.getName());
     }
 
-    EmojiImage(File file) { this.file = file; }
+    private final String displayName;
+    EmojiImage(File file, String displayName) {
+        this.file = file;
+        this.displayName = displayName;
+    }
 
-    String name() { return file.getName(); }
+    String name() { return displayName; }
+    String id() { return file.getName(); }
     long size() { return payload().length(); }
     boolean exists() { return file.isFile(); }
-    String mimeType() { return mimeForName(name()); }
+    String mimeType() { return mimeForName(id()); }
 
     static String mimeForName(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
@@ -56,10 +61,13 @@ final class EmojiImage {
         return ParcelFileDescriptor.open(payload(), ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
+    Uri uri() {
+        return new Uri.Builder().scheme("content").authority(AUTHORITY)
+                .appendPath("emoji").appendPath(id()).build();
+    }
+
     void copyToClipboard(Context context) {
-        Uri uri = new Uri.Builder().scheme("content").authority(AUTHORITY)
-                .appendPath("emoji").appendPath(name()).build();
-        ClipData clip = ClipData.newUri(context.getContentResolver(), name(), uri);
+        ClipData clip = ClipData.newUri(context.getContentResolver(), name(), uri());
         PersistableBundle extras = new PersistableBundle();
         extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
         clip.getDescription().setExtras(extras);

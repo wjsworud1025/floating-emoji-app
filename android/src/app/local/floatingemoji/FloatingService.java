@@ -179,7 +179,11 @@ public final class FloatingService extends AccessibilityService
             }));
             List<EmojiImage> files = folders.in(activeFolder, new Library(this).images());
             if (files.isEmpty()) body.addView(Widgets.text(this, "이 폴더에 이미지가 없습니다.", 16, false));
-            else body.addView(Widgets.files(this, files, this::paste), new LinearLayout.LayoutParams(-1, 0, 1));
+            else body.addView(Widgets.files(this, files, this::paste, image -> {
+                Target current = target();
+                if (current != null && current.editor.equals(owner)) FileActionsActivity.open(this, image, false);
+                hide();
+            }), new LinearLayout.LayoutParams(-1, 0, 1));
             overlay = body;
         } else {
             Button button = Widgets.button(this, "보관함", true);
