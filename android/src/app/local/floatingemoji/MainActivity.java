@@ -155,7 +155,7 @@ public final class MainActivity extends Activity {
     private void pickImages() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
                 .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/jpeg", "image/gif", "image/png"});
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/jpeg", "image/gif", "image/png", "image/webp"});
         startActivityForResult(intent, PICK_IMAGES);
     }
 
@@ -223,7 +223,8 @@ public final class MainActivity extends Activity {
         IO.execute(() -> {
             int added = 0, failed = 0;
             if (uris == null) {
-                for (String name : new String[]{"poc-still.jpg", "poc-still.png", "poc-motion.gif"}) {
+                for (String name : new String[]{"poc-still.jpg", "poc-still.png", "poc-motion.gif",
+                        "poc-still.webp", "poc-motion.webp"}) {
                     try {
                         EmojiImage image = library.importSample(this, name);
                         if (image != null) {

@@ -102,7 +102,8 @@ final class Library {
             if ("image/jpeg".equals(type)) ext = ".jpg";
             else if ("image/gif".equals(type)) ext = ".gif";
             else if ("image/png".equals(type)) ext = ".png";
-            else throw new IOException("JPEG, GIF, PNG 파일을 선택해 주세요.");
+            else if ("image/webp".equals(type)) ext = ".webp";
+            else throw new IOException("JPEG, GIF, PNG, WebP 파일을 선택해 주세요.");
             if (meta.outWidth <= 0 || meta.outHeight <= 0) throw new IOException("이미지를 읽을 수 없습니다.");
             String name = suggested == null ? "이미지" : suggested.replaceAll("[\\p{Cntrl}/\\\\]", "_").trim();
             if (name.isEmpty() || name.length() > 80 || name.startsWith(".")) name = "이미지";
