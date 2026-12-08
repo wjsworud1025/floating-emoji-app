@@ -29,6 +29,45 @@ package app.local.floatingemoji;
 import java.io.File;
 public class DeviceLogic {
     public static void main(String[] args) throws Exception {
+        if (args.length == 1 && args[0].equals("rename")) {
+            for (String ext : new String[]{".PNG", ".jpeg", ".jpg", ".gif"}) {
+                String old = "old.name" + ext;
+                if (!ImageName.stem(old).equals("old.name")
+                        || !ImageName.withStem(old, "  새 이름  ").equals("새 이름" + ext))
+                    throw new AssertionError("extension or stem");
+            }
+            for (String invalid : new String[]{" ", ".hidden", "../name", "a/b", "x".repeat(81)}) {
+                try {
+                    ImageName.withStem("old.gif", invalid);
+                    throw new AssertionError("invalid name accepted");
+                } catch (java.io.IOException expected) {}
+            }
+            return;
+        }
+        if (args.length == 1 && args[0].equals("drag")) {
+            FloatingIconGesture g = new FloatingIconGesture();
+            g.start(20, 30, 100, 200, 8);
+            g.move(23, 33);
+            if (!g.isTap() || g.isDragging()) throw new AssertionError("tap with jitter");
+            g.move(29, 30);
+            if (g.activate() || g.isTap() || g.x != 100) throw new AssertionError("early swipe");
+            g.start(20, 30, 100, 200, 8);
+            if (!g.activate() || g.isTap()) throw new AssertionError("long press");
+            g.move(95, 140);
+            if (g.x != 175 || g.y != 310) throw new AssertionError("drag offset");
+            g.move(93, 150);
+            if (g.x != 173 || g.y != 320) throw new AssertionError("release coordinates");
+            g.end();
+            g.move(300, 300);
+            if (g.activate() || g.isTap() || g.isDragging() || g.x != 173)
+                throw new AssertionError("cancelled or finished touch");
+            if (FloatingIconGesture.fraction(173, 73, 273, 0) != 0.5f
+                    || FloatingIconGesture.fraction(10, 10, 10, 0.75f) != 0.75f
+                    || FloatingIconGesture.clamp(-3, 10, 40) != 10
+                    || FloatingIconGesture.clamp(52, 10, 40) != 40)
+                throw new AssertionError("safe area");
+            return;
+        }
         if (args.length > 0) {
             GifScaler.resize(new File(args[0]), new File(args[1]), Integer.parseInt(args[2]));
             return;
@@ -44,13 +83,20 @@ public class DeviceLogic {
 }
 """, encoding="utf-8")
         subprocess.run([javac, "-encoding", "UTF-8", "-d", cls.dir, JAVA_SRC / "GifScaler.java",
-                        JAVA_SRC / "KeyboardSettling.java", harness], check=True)
+                        JAVA_SRC / "KeyboardSettling.java", JAVA_SRC / "FloatingIconGesture.java",
+                        JAVA_SRC / "ImageName.java", harness], check=True)
 
     def run_java(self, *args):
         subprocess.run([self.java, "-cp", self.dir, "app.local.floatingemoji.DeviceLogic", *args], check=True)
 
     def test_keyboard_stability(self):
         self.run_java()
+
+    def test_floating_icon_drag(self):
+        self.run_java("drag")
+
+    def test_edit_image_name(self):
+        self.run_java("rename")
 
     def assert_scaled(self, source, edge):
         result = self.dir / "scaled.gif"

@@ -15,7 +15,7 @@ import java.util.concurrent.*;
 
 public final class MainActivity extends Activity {
     private static final int PICK_IMAGES = 10;
-    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private Library library;
     private EmojiFolders folders;
     private String activeFolder = EmojiFolders.ALL;
@@ -105,7 +105,8 @@ public final class MainActivity extends Activity {
             empty.setGravity(Gravity.CENTER);
             root.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1));
         } else {
-            root.addView(Widgets.files(this, files, this::showFile), new LinearLayout.LayoutParams(-1, 0, 1));
+            root.addView(Widgets.files(this, files, this::showFile,
+                    image -> FileActionsActivity.open(this, image, false)), new LinearLayout.LayoutParams(-1, 0, 1));
         }
         boolean enabled = serviceEnabled() && FloatingService.allowed(this);
         Button setup = Widgets.button(this, enabled ? "카카오톡 핫키 설정 · 켜짐" : "카카오톡 핫키 설정", false);
@@ -175,7 +176,7 @@ public final class MainActivity extends Activity {
                     try { image.copyToClipboard(this); status = "이미지를 클립보드에 복사했습니다."; }
                     catch (RuntimeException e) { status = "복사할 수 없습니다. 파일을 다시 선택해 주세요."; }
                     render();
-                }).setNeutralButton("폴더 이동", (d, w) -> chooseFolder(image))
+                }).setNeutralButton("폴더 이동", (d, w) -> FileActionsActivity.open(this, image, true))
                 .setNegativeButton("닫기", null).show();
     }
     private void selectFolder(String name) {
@@ -200,25 +201,17 @@ public final class MainActivity extends Activity {
             selectFolder(name);
         });
     }
-    private void chooseFolder(EmojiImage image) {
-        List<String> names = folders.names();
-        new AlertDialog.Builder(this).setTitle("이동할 폴더")
-                .setSingleChoiceItems(names.toArray(new String[0]), names.indexOf(folders.folderOf(image)),
-                        (dialog, index) -> {
-                            folders.move(image, names.get(index));
-                            dialog.dismiss();
-                            status = names.get(index) + " 폴더로 이동했습니다.";
-                            render();
-                        }).setNegativeButton("취소", null).show();
-    }
     private void choosePosition() {
         SharedPreferences prefs = getSharedPreferences("settings", MODE_PRIVATE);
         String[] choices = {"왼쪽 · 키보드 가까이", "가운데 · 키보드 가까이", "오른쪽 · 키보드 가까이",
                 "왼쪽 · 중간 높이", "가운데 · 중간 높이", "오른쪽 · 중간 높이",
                 "왼쪽 · 높게", "가운데 · 높게", "오른쪽 · 높게"};
-        new AlertDialog.Builder(this).setTitle("플로팅 버튼 위치")
-                .setSingleChoiceItems(choices, prefs.getInt("overlayPosition", 0), (dialog, index) -> {
-                    prefs.edit().putInt("overlayPosition", index).apply();
+        TextView guide = Widgets.text(this, "카카오톡에서 보관함 버튼을 길게 누르세요. ‘이동 중’이 보이면 원하는 위치로 끌고 손을 떼세요.", 15, false);
+        int padding = Widgets.dp(this, 16);
+        guide.setPadding(padding, padding, padding, 0);
+        new AlertDialog.Builder(this).setTitle("플로팅 버튼 위치").setView(guide)
+                .setSingleChoiceItems(choices, prefs.contains("overlayX") ? -1 : prefs.getInt("overlayPosition", 0), (dialog, index) -> {
+                    prefs.edit().remove("overlayX").remove("overlayY").putInt("overlayPosition", index).apply();
                     dialog.dismiss();
                     status = "플로팅 위치 · " + choices[index];
                     render();
