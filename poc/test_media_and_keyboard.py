@@ -4,6 +4,7 @@ from pathlib import Path
 import random
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -30,7 +31,7 @@ import java.io.File;
 public class DeviceLogic {
     public static void main(String[] args) throws Exception {
         if (args.length == 1 && args[0].equals("rename")) {
-            for (String ext : new String[]{".PNG", ".jpeg", ".jpg", ".gif"}) {
+            for (String ext : new String[]{".PNG", ".jpeg", ".jpg", ".gif", ".WEBP"}) {
                 String old = "old.name" + ext;
                 if (!ImageName.stem(old).equals("old.name")
                         || !ImageName.withStem(old, "  새 이름  ").equals("새 이름" + ext))
@@ -68,6 +69,21 @@ public class DeviceLogic {
                 throw new AssertionError("safe area");
             return;
         }
+        if (args.length > 0 && args[0].equals("webp")) {
+            boolean animated = WebpAnimation.resizeIfAnimated(new File(args[1]), new File(args[2]), 180,
+                    (frame, w, h) -> {
+                        Process process = new ProcessBuilder(args[3], args[4],
+                                frame == null ? "" : frame.getPath(), String.valueOf(w), String.valueOf(h))
+                                .redirectError(ProcessBuilder.Redirect.INHERIT).start();
+                        try (java.io.InputStream pixels = process.getInputStream()) {
+                            byte[] encoded = pixels.readAllBytes();
+                            if (process.waitFor() != 0) throw new java.io.IOException("WebP test codec failed");
+                            return encoded;
+                        } catch (InterruptedException e) { throw new java.io.IOException(e); }
+                    });
+            if (animated != Boolean.parseBoolean(args[5])) throw new AssertionError("animation detection");
+            return;
+        }
         if (args.length > 0) {
             GifScaler.resize(new File(args[0]), new File(args[1]), Integer.parseInt(args[2]));
             return;
@@ -84,7 +100,7 @@ public class DeviceLogic {
 """, encoding="utf-8")
         subprocess.run([javac, "-encoding", "UTF-8", "-d", cls.dir, JAVA_SRC / "GifScaler.java",
                         JAVA_SRC / "KeyboardSettling.java", JAVA_SRC / "FloatingIconGesture.java",
-                        JAVA_SRC / "ImageName.java", harness], check=True)
+                        JAVA_SRC / "ImageName.java", JAVA_SRC / "WebpAnimation.java", harness], check=True)
 
     def run_java(self, *args):
         subprocess.run([self.java, "-cp", self.dir, "app.local.floatingemoji.DeviceLogic", *args], check=True)
@@ -97,6 +113,45 @@ public class DeviceLogic {
 
     def test_edit_image_name(self):
         self.run_java("rename")
+
+    def test_webp_resize(self):
+        # Pillow supplies the Android bitmap codec callback on the host.
+        codec = self.dir / "frame_codec.py"
+        codec.write_text("""from PIL import Image
+import sys
+path, w, h = sys.argv[1:]
+im = Image.open(path) if path else Image.new("RGBA", (1, 1))
+im.resize((int(w), int(h))).save(sys.stdout.buffer, format="WEBP", lossless=True)
+""", encoding="utf-8")
+        result = self.dir / "scaled.webp"
+        self.run_java("webp", ROOT / "fixtures/poc-still.webp", result, sys.executable, codec, "false")
+        self.assertFalse(result.exists())
+        for lossless in (True, False):
+            source = self.dir / "animation.webp"
+            with Image.open(ROOT / "fixtures/poc-motion.webp") as original:
+                frames = []
+                for n in range(original.n_frames):
+                    original.seek(n)
+                    frames.append(original.convert("RGBA"))
+                frames[0].save(source, save_all=True, append_images=frames[1:], lossless=lossless,
+                               duration=[160, 240, 320], loop=2)
+            before = source.read_bytes()
+            self.run_java("webp", source, result, sys.executable, codec, "true")
+            self.assertEqual(source.read_bytes(), before)
+            with Image.open(result) as scaled:
+                self.assertEqual((scaled.format, scaled.size, scaled.n_frames, scaled.info["loop"]),
+                                 ("WEBP", (180, 120), 3, 2))
+                for n, duration in enumerate((160, 240, 320)):
+                    scaled.seek(n)
+                    rgb = scaled.convert("RGBA")
+                    self.assertEqual(scaled.info["duration"], duration)
+                    expected = frames[n].resize(scaled.size)
+                    # A partial frame may snap to the nearest even WebP offset.
+                    for observed, wanted in zip(rgb.getchannel("A").getbbox(), expected.getchannel("A").getbbox()):
+                        self.assertLessEqual(abs(observed - wanted), 2)
+                    center = (int((36 + 60*n + 23) * 0.75), 40)
+                    self.assertLessEqual(max(abs(a-b) for a, b in zip(rgb.getpixel(center),
+                                                                      expected.getpixel(center))), 18)
 
     def assert_scaled(self, source, edge):
         result = self.dir / "scaled.gif"

@@ -10,7 +10,7 @@ from PIL import Image, UnidentifiedImageError
 
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
-EXTENSIONS = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".gif": "GIF"}
+EXTENSIONS = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".gif": "GIF", ".webp": "WEBP"}
 KAKAO = "com.kakao.talk"
 
 
@@ -111,7 +111,9 @@ class PreparationTests(unittest.TestCase):
     def test_original_formats(self):
         for name, mime, frames in (("poc-still.jpg", "image/jpeg", 1),
                                    ("poc-still.png", "image/png", 1),
-                                   ("poc-motion.gif", "image/gif", 2)):
+                                   ("poc-motion.gif", "image/gif", 2),
+                                   ("poc-still.webp", "image/webp", 1),
+                                   ("poc-motion.webp", "image/webp", 3)):
             with self.subTest(name=name):
                 (default_folder(self.files_dir) / name).write_bytes((FIXTURES / name).read_bytes())
                 result = prepare(self.files_dir, name, self.open_chat, self.open_chat)

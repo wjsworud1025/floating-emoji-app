@@ -22,6 +22,10 @@ final class ImageOptimizer {
         try {
             int edge = Math.min(EDGE, longest);
             if (gif) GifScaler.resize(source, temp, edge);
+            else if ("image/webp".equals(type)) {
+                if (!WebpAnimation.resizeIfAnimated(source, temp, edge, ImageOptimizer::encodeWebpFrame))
+                    writeStill(source, temp, type, edge);
+            }
             else writeStill(source, temp, type, edge);
             if (longest <= EDGE && temp.length() >= source.length()) return;
             Files.move(temp.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE,
@@ -51,7 +55,22 @@ final class ImageOptimizer {
         });
         try (FileOutputStream out = new FileOutputStream(output)) {
             Bitmap.CompressFormat format = "image/png".equals(type) ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG;
+            if ("image/webp".equals(type)) format = Bitmap.CompressFormat.WEBP_LOSSLESS;
             if (!bitmap.compress(format, 85, out)) throw new IOException("이미지 변환에 실패했습니다.");
+        } finally { bitmap.recycle(); }
+    }
+
+    private static byte[] encodeWebpFrame(File frame, int width, int height) throws IOException {
+        Bitmap bitmap = frame == null ? Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                : ImageDecoder.decodeBitmap(ImageDecoder.createSource(frame), (decoder, info, src) -> {
+                    decoder.setTargetSize(width, height);
+                    decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                });
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            if (!bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 85, bytes))
+                throw new IOException("WebP 프레임을 저장할 수 없습니다.");
+            return bytes.toByteArray();
         } finally { bitmap.recycle(); }
     }
 }
