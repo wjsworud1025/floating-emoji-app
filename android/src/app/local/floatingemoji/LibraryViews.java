@@ -122,17 +122,18 @@ final class LibraryViews {
         return list;
     }
 
-    private static final class LibraryRow extends LinearLayout {
-        final ImageView icon;
+    static final class LibraryRow extends LinearLayout {
+        final ImageView icon, cover;
         final TextView title, detail, chevron;
-        LibraryRow(Context c) {
+        LibraryRow(Context c) { this(c, false); }
+        LibraryRow(Context c, boolean folderPreview) {
             super(c);
             int gap = Widgets.dp(c, 12);
             setPadding(0, gap, 0, gap);
             setGravity(Gravity.CENTER_VERTICAL);
             icon = new ImageView(c);
             icon.setBackground(Widgets.shape(c, TILE, 5));
-            int side = Widgets.dp(c, 52);
+            int side = Widgets.dp(c, folderPreview ? 36 : 52);
             addView(icon, side, side);
             LinearLayout captions = Widgets.column(c, 0);
             captions.setPadding(gap, 0, gap, 0);
@@ -142,6 +143,18 @@ final class LibraryViews {
             captions.addView(title);
             captions.addView(detail);
             addView(captions, new LayoutParams(0, -2, 1));
+            cover = folderPreview ? new ImageView(c) : null;
+            if (folderPreview) {
+                icon.setBackground(null);
+                icon.setScaleType(ImageView.ScaleType.CENTER);
+                icon.setImageResource(R.drawable.library_folder);
+                cover.setBackground(Widgets.shape(c, TILE, 5));
+                cover.setClipToOutline(true);
+                cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                LayoutParams photo = new LayoutParams(side, side);
+                photo.setMarginEnd(gap);
+                addView(cover, photo);
+            }
             chevron = label(c, "›", 24, false);
             chevron.setTextColor(GRAY);
             chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -187,7 +200,8 @@ final class LibraryViews {
             }
         });
         grid.setOnItemClickListener((p, v, i, id) -> preview.select(files.get(i)));
-        grid.setOnItemLongClickListener((p, v, i, id) -> { manage.select(files.get(i)); return true; });
+        if (manage != null)
+            grid.setOnItemLongClickListener((p, v, i, id) -> { manage.select(files.get(i)); return true; });
         return grid;
     }
 }
