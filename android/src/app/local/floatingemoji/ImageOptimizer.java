@@ -8,34 +8,35 @@ import java.nio.file.*;
 
 /** Create a private send copy only when the source exceeds the sticker profile. */
 final class ImageOptimizer {
-    static final int EDGE = 512;
+    static final int EDGE = 180;
     static final long STILL_BYTES = 256 * 1024, GIF_BYTES = 2 * 1024 * 1024;
 
     static void prepare(File source, File destination, String type, int width, int height) throws IOException {
         boolean gif = "image/gif".equals(type);
         long budget = gif ? GIF_BYTES : STILL_BYTES;
         int longest = Math.max(width, height);
-        if (destination.isFile() || (longest <= EDGE && source.length() <= budget)) return;
+        if (longest <= EDGE && source.length() <= budget) return;
         File dir = destination.getParentFile();
         if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) throw new IOException("변환 폴더를 열 수 없습니다.");
         File temp = File.createTempFile("resize-", ".part", dir);
         try {
             int edge = Math.min(EDGE, longest);
-            while (true) {
-                if (gif) GifScaler.resize(source, temp, edge);
-                else writeStill(source, temp, type, edge);
-                if (temp.length() <= budget || edge <= 256) break;
-                edge = Math.max(256, edge * 3 / 4);
-            }
+            if (gif) GifScaler.resize(source, temp, edge);
+            else writeStill(source, temp, type, edge);
             if (longest <= EDGE && temp.length() >= source.length()) return;
-            Files.move(temp.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            Files.move(temp.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
         } finally { temp.delete(); }
     }
 
     static void prepareExisting(File source, File destination) throws IOException {
-        if (destination.isFile()) return;
         BitmapFactory.Options meta = new BitmapFactory.Options();
         meta.inJustDecodeBounds = true;
+        if (destination.isFile()) {
+            // Older installs can have a 512px copy at the same path.
+            BitmapFactory.decodeFile(destination.getPath(), meta);
+            if (meta.outWidth > 0 && meta.outHeight > 0 && Math.max(meta.outWidth, meta.outHeight) <= EDGE) return;
+        }
         BitmapFactory.decodeFile(source.getPath(), meta);
         if (meta.outWidth <= 0 || meta.outHeight <= 0) throw new IOException("이미지를 읽을 수 없습니다.");
         prepare(source, destination, meta.outMimeType, meta.outWidth, meta.outHeight);

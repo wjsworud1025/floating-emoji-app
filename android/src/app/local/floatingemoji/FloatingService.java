@@ -171,7 +171,11 @@ public final class FloatingService extends AccessibilityService
         owner = t.editor;
         expanded = panel;
         if (panel) {
-            overlay = new FloatingFolderPanel(this, folders, new Library(this).images(), this::paste, null, () -> { hide(); update(); }, this::update);
+            overlay = new FloatingFolderPanel(this, folders, new Library(this).images(), this::paste, image -> {
+                Target current = target();
+                if (current != null && current.editor.equals(owner)) FileActionsActivity.open(this, image, false);
+                hide();
+            }, () -> { hide(); update(); }, this::update);
         } else {
             FloatingSmileButton button = new FloatingSmileButton(this);
             button.setOnTouchListener(this::touchIcon);

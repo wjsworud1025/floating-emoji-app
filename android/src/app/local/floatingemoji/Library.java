@@ -1,6 +1,7 @@
 package app.local.floatingemoji;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -9,10 +10,17 @@ import java.io.*;
 import java.util.*;
 
 final class Library {
+    static final String MIGRATED_180 = "optimized180V2";
     private final File folder;
+    private final SharedPreferences labels;
 
     Library(Context context) {
         folder = new File(context.getFilesDir(), "emoji");
+        labels = context.getSharedPreferences("image_names", Context.MODE_PRIVATE);
+    }
+
+    private EmojiImage image(File file) {
+        return new EmojiImage(file, labels.getString(file.getName(), file.getName()));
     }
 
     void ensure() throws IOException {
@@ -27,8 +35,11 @@ final class Library {
         File[] originals = folder.listFiles(f -> f.isFile() && EmojiImage.mimeForName(f.getName()) != null);
         if (originals == null) return 1;
         for (File original : originals) {
-            try { ImageOptimizer.prepareExisting(original, EmojiImage.optimizedFile(original)); }
-            catch (IOException | RuntimeException e) { failures++; }
+            synchronized (Library.class) {
+                if (!original.isFile()) continue;
+                try { ImageOptimizer.prepareExisting(original, EmojiImage.optimizedFile(original)); }
+                catch (IOException | RuntimeException e) { failures++; }
+            }
         }
         return failures;
     }
@@ -38,7 +49,7 @@ final class Library {
         if (files == null) return Collections.emptyList();
         Arrays.sort(files, Comparator.comparingLong(File::lastModified).reversed().thenComparing(File::getName));
         List<EmojiImage> result = new ArrayList<>(files.length);
-        for (File file : files) result.add(new EmojiImage(file));
+        for (File file : files) result.add(image(file));
         return result;
     }
 
@@ -50,14 +61,14 @@ final class Library {
         try {
             File file = new File(folder, name).getCanonicalFile();
             if (folder.getCanonicalFile().equals(file.getParentFile()) && file.getName().equals(name)
-                    && EmojiImage.mimeForName(name) != null && file.isFile()) return new EmojiImage(file);
+                    && EmojiImage.mimeForName(name) != null && file.isFile()) return image(file);
         } catch (IOException ignored) { }
         throw new IllegalArgumentException("Image unavailable");
     }
 
     EmojiImage importSample(Context context, String name) throws IOException {
         synchronized (Library.class) {
-            if (new File(folder, name).exists()) return null;
+            if (usedNames(null).contains(name)) return null;
             try (InputStream in = context.getAssets().open(name)) { return store(in, name); }
         }
     }
@@ -100,20 +111,56 @@ final class Library {
             if (declared == null) name += ext;
             int dot = name.lastIndexOf('.');
             synchronized (Library.class) {
-                File target = new File(folder, name);
-                for (int i = 2; target.exists(); i++)
-                    target = new File(folder, name.substring(0, dot) + " (" + i + ")" + name.substring(dot));
+                Set<String> used = usedNames(null);
+                String label = name;
+                for (int i = 2; used.contains(label); i++)
+                    label = name.substring(0, dot) + " (" + i + ")" + name.substring(dot);
+                File target = new File(folder, UUID.randomUUID() + name.substring(dot));
                 File optimized = EmojiImage.optimizedFile(target);
                 // A process interruption before the original is published may leave an orphan derivative.
                 if (optimized.exists() && !optimized.delete()) throw new IOException("이전 변환 파일을 정리할 수 없습니다.");
                 ImageOptimizer.prepare(temp, optimized, type, meta.outWidth, meta.outHeight);
+                if (!labels.edit().putString(target.getName(), label).commit()) {
+                    optimized.delete();
+                    throw new IOException("파일 이름을 저장할 수 없습니다.");
+                }
                 if (!temp.renameTo(target)) {
+                    labels.edit().remove(target.getName()).apply();
                     optimized.delete();
                     throw new IOException("이미지를 저장할 수 없습니다.");
                 }
-                return new EmojiImage(target);
+                return image(target);
             }
         } finally { if (temp.exists()) temp.delete(); }
     }
 
+    private Set<String> usedNames(String exceptId) {
+        Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (EmojiImage item : images())
+            if (!item.id().equals(exceptId)) names.add(item.name());
+        return names;
+    }
+
+    void rename(EmojiImage item, String stem) throws IOException {
+        synchronized (Library.class) {
+            EmojiImage current = selected(item.uri());
+            String label = ImageName.withStem(current.name(), stem);
+            if (usedNames(item.id()).contains(label)) throw new IOException("이미 사용 중인 이름입니다.");
+            if (!labels.edit().putString(item.id(), label).commit())
+                throw new IOException("파일 이름을 저장할 수 없습니다.");
+        }
+    }
+
+    void delete(EmojiImage item, EmojiFolders folders) throws IOException {
+        synchronized (Library.class) {
+            selected(item.uri());
+            File original = new File(folder, item.id());
+            File optimized = EmojiImage.optimizedFile(original);
+            if (optimized.exists() && !optimized.delete())
+                throw new IOException("변환본을 삭제할 수 없습니다.");
+            if (!original.delete()) throw new IOException("보관함 사본을 삭제할 수 없습니다.");
+            labels.edit().remove(item.id()).apply();
+            folders.forget(item);
+        }
+    }
 }
