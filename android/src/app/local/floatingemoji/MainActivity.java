@@ -32,7 +32,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         library = new Library(this);
         folders = new EmojiFolders(this);
-        floatingSetup = new FloatingSetup(this);
+        floatingSetup = new FloatingSetup(this, state);
         if (state != null) {
             activeFolder = state.getString("activeFolder");
             homeRow = state.getInt("homeRow");
@@ -66,6 +66,11 @@ public final class MainActivity extends Activity {
         render();
         floatingSetup.firstVisit();
     }
+    @Override protected void onPostResume() {
+        super.onPostResume();
+        floatingSetup.onPostResume();
+    }
+
     private void render() {
         LinearLayout root = Widgets.column(this, 0);
         rememberScroll();
@@ -186,6 +191,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        floatingSetup.save(state);
         rememberScroll();
         state.putString("activeFolder", activeFolder);
         state.putInt("homeRow", homeRow);
@@ -201,6 +207,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        floatingSetup.onSettingsResult(request);
         if (request != PICK_IMAGES || result != RESULT_OK || data == null) return;
         Set<Uri> uris = new LinkedHashSet<>();
         if (data.getData() != null) uris.add(data.getData());
