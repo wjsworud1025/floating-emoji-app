@@ -30,6 +30,14 @@ package app.local.floatingemoji;
 import java.io.File;
 public class DeviceLogic {
     public static void main(String[] args) throws Exception {
+        if (args.length == 1 && args[0].equals("permission")) {
+            if (FloatingAccess.from(false, false) != FloatingAccess.NEEDS_CONSENT
+                    || FloatingAccess.from(false, true) != FloatingAccess.NEEDS_CONSENT
+                    || FloatingAccess.from(true, false) != FloatingAccess.NEEDS_ANDROID_APPROVAL
+                    || FloatingAccess.from(true, true) != FloatingAccess.ENABLED)
+                throw new AssertionError("local consent and Android approval must both be present");
+            return;
+        }
         if (args.length == 1 && args[0].equals("rename")) {
             for (String ext : new String[]{".PNG", ".jpeg", ".jpg", ".gif", ".WEBP"}) {
                 String old = "old.name" + ext;
@@ -100,7 +108,8 @@ public class DeviceLogic {
 """, encoding="utf-8")
         subprocess.run([javac, "-encoding", "UTF-8", "-d", cls.dir, JAVA_SRC / "GifScaler.java",
                         JAVA_SRC / "KeyboardSettling.java", JAVA_SRC / "FloatingIconGesture.java",
-                        JAVA_SRC / "ImageName.java", JAVA_SRC / "WebpAnimation.java", harness], check=True)
+                        JAVA_SRC / "ImageName.java", JAVA_SRC / "WebpAnimation.java",
+                        JAVA_SRC / "FloatingAccess.java", harness], check=True)
 
     def run_java(self, *args):
         subprocess.run([self.java, "-cp", self.dir, "app.local.floatingemoji.DeviceLogic", *args], check=True)
@@ -110,6 +119,9 @@ public class DeviceLogic {
 
     def test_floating_icon_drag(self):
         self.run_java("drag")
+
+    def test_floating_permission_states(self):
+        self.run_java("permission")
 
     def test_edit_image_name(self):
         self.run_java("rename")

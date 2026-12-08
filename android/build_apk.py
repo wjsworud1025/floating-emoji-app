@@ -22,7 +22,28 @@ def run(*args):
     subprocess.run(command, cwd=ROOT, check=True)
 
 
-def build(jdk, platform, tools):
+def build_play_bundle(java, bundletool, aapt, apk, work, version):
+    proto = work / "proto.apk"
+    run(aapt, "convert", "--output-format", "proto", "-o", proto, apk)
+    module = work / "base.zip"
+    with ZipFile(proto) as source, ZipFile(module, "w", ZIP_DEFLATED) as base:
+        for name in source.namelist():
+            if name == "AndroidManifest.xml":
+                path = "manifest/" + name
+            elif name == "classes.dex":
+                path = "dex/" + name
+            else:
+                path = name
+            base.writestr(path, source.read(name))
+    bundle = work / "unsigned.aab"
+    run(java, "-jar", bundletool, "build-bundle", f"--modules={module}", f"--output={bundle}")
+    run(java, "-jar", bundletool, "validate", f"--bundle={bundle}")
+    destination = DIST / f"floating-emoji-{version}-unsigned.aab"
+    bundle.replace(destination)
+    print(destination)
+
+
+def build(jdk, platform, tools, bundletool=None):
     suffix = ".exe" if os.name == "nt" else ""
     java = jdk / "bin" / ("java" + suffix)
     android_jar = platform / "android.jar"
@@ -63,6 +84,8 @@ def build(jdk, platform, tools):
             "--min-api", "33", "--lib", android_jar, "--output", dex, jar)
         with ZipFile(unsigned, "a", ZIP_DEFLATED) as archive:
             archive.write(dex / "classes.dex", "classes.dex")
+        if bundletool:
+            build_play_bundle(java, bundletool, aapt, unsigned, work, version)
         aligned = work / "aligned.apk"
         signed = work / "signed.apk"
         run(align, "-f", "4", unsigned, aligned)
@@ -84,4 +107,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for name in ("jdk", "platform", "tools"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--bundletool", type=Path, help="Also build and validate an unsigned Google Play bundle.")
     build(**vars(parser.parse_args()))

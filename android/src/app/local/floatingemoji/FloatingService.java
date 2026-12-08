@@ -46,23 +46,23 @@ public final class FloatingService extends AccessibilityService
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
         folders = new EmojiFolders(this);
         prefs.registerOnSharedPreferenceChangeListener(this);
-        if (!allowed(this)) { disableSelf(); return; }
-        update();
+        if (allowed(this)) update();
     }
     @Override public void onSharedPreferenceChanged(SharedPreferences preferences, String key) {
-        if (!allowed(this)) { hide(); disableSelf(); }
-        else if (FloatingIcon.KEY.equals(key)) {
+        if ("enabled".equals(key)) {
+            if (allowed(this)) update();
+            else { hide(); disableSelf(); }
+        } else if (FloatingIcon.KEY.equals(key)) {
             FloatingIcon icon = FloatingIcon.selected(preferences);
             if (overlay instanceof FloatingSmileButton) ((FloatingSmileButton) overlay).setImageResource(icon.drawable);
             else if (overlay instanceof FloatingFolderPanel) ((FloatingFolderPanel) overlay).setIcon(icon);
-        }
-        else if ("overlayPosition".equals(key) || "overlayX".equals(key) || "overlayY".equals(key)) {
+        } else if ("overlayPosition".equals(key) || "overlayX".equals(key) || "overlayY".equals(key)) {
             handler.removeCallbacks(refresh);
             handler.post(refresh);
         }
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (windows == null) return;
+        if (windows == null || !allowed(this)) return;
         // A navigation/focus transition invalidates any selection still on screen.
         if (expanded && KAKAO.contentEquals(event.getPackageName() == null ? "" : event.getPackageName())
                 && (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED

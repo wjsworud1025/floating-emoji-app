@@ -1,6 +1,5 @@
 package app.local.floatingemoji;
 
-import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.*;
 import android.content.*;
 import android.net.Uri;
@@ -9,9 +8,7 @@ import android.graphics.Color;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import android.os.Bundle;
-import android.provider.Settings;
 import android.view.*;
-import android.view.accessibility.AccessibilityManager;
 import android.widget.*;
 import java.io.*;
 import java.util.*;
@@ -22,6 +19,7 @@ public final class MainActivity extends Activity {
     static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private Library library;
     private EmojiFolders folders;
+    private FloatingSetup floatingSetup;
     private String activeFolder;
     private final OnBackInvokedCallback backToHome = () -> selectFolder(null);
     private boolean handlesBack;
@@ -34,6 +32,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         library = new Library(this);
         folders = new EmojiFolders(this);
+        floatingSetup = new FloatingSetup(this);
         if (state != null) {
             activeFolder = state.getString("activeFolder");
             homeRow = state.getInt("homeRow");
@@ -54,22 +53,18 @@ public final class MainActivity extends Activity {
             });
         });
     }
+    @Override protected void onStart() {
+        super.onStart();
+        floatingSetup.start();
+    }
+    @Override protected void onStop() {
+        floatingSetup.stop();
+        super.onStop();
+    }
     @Override public void onResume() {
         super.onResume();
         render();
-        SharedPreferences prefs = getSharedPreferences("settings", MODE_PRIVATE);
-        if (!prefs.getBoolean("permissionIntroSeen", false)) {
-            prefs.edit().putBoolean("permissionIntroSeen", true).apply();
-            if (!serviceEnabled()) showSetup();
-        }
-    }
-    private boolean serviceEnabled() {
-        AccessibilityManager manager = getSystemService(AccessibilityManager.class);
-        for (AccessibilityServiceInfo info : manager.getEnabledAccessibilityServiceList(
-                AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
-            if (getPackageName().equals(info.getResolveInfo().serviceInfo.packageName)) return true;
-        }
-        return false;
+        floatingSetup.firstVisit();
     }
     private void render() {
         LinearLayout root = Widgets.column(this, 0);
@@ -106,6 +101,7 @@ public final class MainActivity extends Activity {
         more.setOnClickListener(this::showMenu);
         header.addView(more);
         root.addView(header);
+        floatingSetup.bindHome(activeFolder == null ? root : null);
 
         List<String> names = folders.names();
         names.add(0, EmojiFolders.ALL);
@@ -168,9 +164,8 @@ public final class MainActivity extends Activity {
         PopupMenu menu = new PopupMenu(this, anchor);
         menu.getMenu().add("플로팅 아이콘 선택").setOnMenuItemClickListener(item -> { chooseIcon(); return true; });
         menu.getMenu().add("플로팅 위치").setOnMenuItemClickListener(item -> { choosePosition(); return true; });
-        boolean enabled = serviceEnabled() && FloatingService.allowed(this);
-        menu.getMenu().add(enabled ? "카카오톡 핫키 설정 · 켜짐" : "카카오톡 핫키 설정")
-                .setOnMenuItemClickListener(item -> { showSetup(); return true; });
+        menu.getMenu().add("카카오톡 핫키 설정")
+                .setOnMenuItemClickListener(item -> { floatingSetup.show(); return true; });
         menu.getMenu().add("시험 파일 추가").setEnabled(!busy)
                 .setOnMenuItemClickListener(item -> { importFiles(null); return true; });
         menu.show();
@@ -335,19 +330,5 @@ public final class MainActivity extends Activity {
                     status = "플로팅 위치 · " + choices[index];
                     render();
                 }).setNegativeButton("취소", null).show();
-    }
-    private void showSetup() {
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("카카오톡에 보관함 버튼 표시")
-                .setMessage("키보드 위에 버튼을 표시하려면 Android 접근성 설정에서 ‘플로팅 이모지 · 카카오톡 핫키’를 켜 주세요.\n\n앱은 활성 앱, 입력칸 식별자와 키보드 위치를 확인합니다. 대화 내용이나 상대방 이름은 저장하거나 전송하지 않습니다.\n\n이미지를 누르면 기존 클립보드를 교체하고 붙여넣기를 요청합니다. 최종 전송은 직접 누릅니다. 나중에 앱 홈에서 설정할 수 있습니다.")
-                .setNegativeButton("나중에", null)
-                .setPositiveButton("동의하고 설정 열기", (d, w) -> {
-                    getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("enabled", true).apply();
-                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                });
-        if (FloatingService.allowed(this)) dialog.setNeutralButton("핫키 끄기", (d, w) -> {
-            getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("enabled", false).apply();
-            render();
-        });
-        dialog.show();
     }
 }
