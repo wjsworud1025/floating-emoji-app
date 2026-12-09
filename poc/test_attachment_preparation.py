@@ -20,13 +20,14 @@ class InputState:
     editor_session: int  # Supplied by the test, never read from KakaoTalk.
     chat_focused: bool
     keyboard_top: int | None
+    editor_top: int = 1020
 
     def hotkey_top(self, button_height: int) -> int | None:
         if self.package != KAKAO or not self.chat_focused:
             return None
-        if self.keyboard_top is None or self.keyboard_top < button_height:
-            return None
-        return self.keyboard_top - button_height
+        bottom = self.editor_top if self.keyboard_top is None else min(self.editor_top, self.keyboard_top - 48)
+        top = bottom - 8 - button_height
+        return top if top >= 0 else None
 
 
 def default_folder(files_dir: Path) -> Path:
@@ -54,8 +55,8 @@ class PreparedImage:
 
 
 def prepare(files_dir: Path, name: str, opened: InputState, current: InputState) -> PreparedImage:
-    if opened != current or current.hotkey_top(48) is None:
-        raise ValueError("Input context changed or keyboard unavailable")
+    if opened.editor_session != current.editor_session or opened.hotkey_top(48) is None or current.hotkey_top(48) is None:
+        raise ValueError("Chat editor unavailable or changed")
     files = {item.name: item for item in list_images(files_dir)}
     if name not in files:
         raise ValueError("Selection no longer available in the designated folder")
@@ -100,13 +101,21 @@ class PreparationTests(unittest.TestCase):
     def test_button_follows_keyboard_top(self):
         for top in (720, 530):
             with self.subTest(top=top):
-                self.assertEqual(InputState(KAKAO, 1, True, top).hotkey_top(48), top - 48)
+                self.assertEqual(InputState(KAKAO, 1, True, top).hotkey_top(48), top - 48 - 8 - 48)
 
-    def test_no_button_without_target_chat_and_visible_keyboard(self):
+    def test_no_button_outside_chat_or_without_room_to_display(self):
         for state in (InputState("other.app", 1, True, 720), InputState(KAKAO, 1, False, 720),
-                      InputState(KAKAO, 1, True, None), InputState(KAKAO, 1, True, 20)):
+                      InputState(KAKAO, 1, True, 20)):
             with self.subTest(state=state):
                 self.assertIsNone(state.hotkey_top(48))
+
+    def test_attach_with_keyboard_closed_or_toggled_in_same_chat(self):
+        closed = InputState(KAKAO, 1, True, None)
+        self.assertEqual(closed.hotkey_top(48), 964)
+        file = default_folder(self.files_dir) / "reaction.webp"
+        file.write_bytes((FIXTURES / "poc-still.webp").read_bytes())
+        for opened, current in ((closed, closed), (closed, self.open_chat), (self.open_chat, closed)):
+            self.assertEqual(prepare(self.files_dir, file.name, opened, current).mime, "image/webp")
 
     def test_original_formats(self):
         for name, mime, frames in (("poc-still.jpg", "image/jpeg", 1),
@@ -132,7 +141,7 @@ class PreparationTests(unittest.TestCase):
             prepare(self.files_dir, alias.name, self.open_chat, self.open_chat)
 
     def test_stale_selection_is_rejected(self):
-        for current in (InputState(KAKAO, 2, True, 720), InputState(KAKAO, 1, True, None),
+        for current in (InputState(KAKAO, 2, True, 720), InputState(KAKAO, 2, True, None),
                         InputState("other.app", 1, True, 720)):
             with self.subTest(current=current), self.assertRaises(ValueError):
                 prepare(self.files_dir, "poc-still.jpg", self.open_chat, current)

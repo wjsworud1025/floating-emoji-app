@@ -13,7 +13,7 @@ final class FloatingFolderPanel extends LinearLayout {
     private final Map<String, List<EmojiImage>> contents = new LinkedHashMap<>();
     private final Widgets.Pick paste, manage;
     private final Runnable resize;
-    private final ListView folderList;
+    private final FolderListView folderList;
     private final FrameLayout body;
     private final Button back;
     private final ImageView smile;
@@ -21,7 +21,7 @@ final class FloatingFolderPanel extends LinearLayout {
     private int heightDp;
 
     FloatingFolderPanel(Context c, FloatingIcon icon, EmojiFolders folders, List<EmojiImage> images,
-            Widgets.Pick paste, Widgets.Pick manage, Runnable close, Runnable resize) {
+            Widgets.Pick paste, Widgets.Pick manage, Widgets.FolderPick manageFolder, Runnable close, Runnable resize) {
         super(c);
         this.paste = paste;
         this.manage = manage;
@@ -67,7 +67,7 @@ final class FloatingFolderPanel extends LinearLayout {
         body = new FrameLayout(c);
         body.setPadding(inset, 0, inset, 0);
         addView(body, new LayoutParams(-1, 0, 1));
-        folderList = new ListView(c);
+        folderList = new FolderListView(c);
         folderList.setDivider(new ColorDrawable(0xffe2e4e7));
         folderList.setDividerHeight(border);
         List<String> names = new ArrayList<>(contents.keySet());
@@ -88,6 +88,7 @@ final class FloatingFolderPanel extends LinearLayout {
             }
         });
         folderList.setOnItemClickListener((p, v, i, id) -> showGrid(names.get(i)));
+        folderList.enableFolders(names, folders, manageFolder);
         showFolders();
     }
 

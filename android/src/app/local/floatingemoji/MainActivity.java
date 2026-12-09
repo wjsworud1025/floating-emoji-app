@@ -32,7 +32,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         library = new Library(this);
         folders = new EmojiFolders(this);
-        floatingSetup = new FloatingSetup(this);
+        floatingSetup = new FloatingSetup(this, state);
         if (state != null) {
             activeFolder = state.getString("activeFolder");
             homeRow = state.getInt("homeRow");
@@ -66,7 +66,14 @@ public final class MainActivity extends Activity {
         render();
         floatingSetup.firstVisit();
     }
+    @Override protected void onPostResume() {
+        super.onPostResume();
+        floatingSetup.onPostResume();
+    }
+
     private void render() {
+        if (activeFolder != null && !EmojiFolders.ALL.equals(activeFolder) && !folders.names().contains(activeFolder))
+            activeFolder = null;
         LinearLayout root = Widgets.column(this, 0);
         rememberScroll();
         root.setBackgroundColor(Color.WHITE);
@@ -186,6 +193,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        floatingSetup.save(state);
         rememberScroll();
         state.putString("activeFolder", activeFolder);
         state.putInt("homeRow", homeRow);
@@ -201,6 +209,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        floatingSetup.onSettingsResult(request);
         if (request != PICK_IMAGES || result != RESULT_OK || data == null) return;
         Set<Uri> uris = new LinkedHashSet<>();
         if (data.getData() != null) uris.add(data.getData());
@@ -317,7 +326,7 @@ public final class MainActivity extends Activity {
 
     private void choosePosition() {
         SharedPreferences prefs = getSharedPreferences("settings", MODE_PRIVATE);
-        String[] choices = {"왼쪽 · 키보드 가까이", "가운데 · 키보드 가까이", "오른쪽 · 키보드 가까이",
+        String[] choices = {"왼쪽 · 입력칸 가까이", "가운데 · 입력칸 가까이", "오른쪽 · 입력칸 가까이",
                 "왼쪽 · 중간 높이", "가운데 · 중간 높이", "오른쪽 · 중간 높이",
                 "왼쪽 · 높게", "가운데 · 높게", "오른쪽 · 높게"};
         TextView guide = Widgets.text(this, "카카오톡에서 플로팅 아이콘을 길게 누르세요. 아이콘 둘레에 테두리가 나타나면 원하는 위치로 끌고 손을 떼세요.", 15, false);
@@ -325,7 +334,8 @@ public final class MainActivity extends Activity {
         guide.setPadding(padding, padding, padding, 0);
         new AlertDialog.Builder(this).setTitle("플로팅 버튼 위치").setView(guide)
                 .setSingleChoiceItems(choices, prefs.contains("overlayX") ? -1 : prefs.getInt("overlayPosition", 0), (dialog, index) -> {
-                    prefs.edit().remove("overlayX").remove("overlayY").putInt("overlayPosition", index).apply();
+                    prefs.edit().remove("overlayX").remove("overlayY").remove("overlayScreenY")
+                            .putInt("overlayPosition", index).apply();
                     dialog.dismiss();
                     status = "플로팅 위치 · " + choices[index];
                     render();

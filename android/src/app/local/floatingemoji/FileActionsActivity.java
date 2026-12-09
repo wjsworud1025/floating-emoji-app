@@ -13,6 +13,7 @@ import android.view.*;
 import android.widget.*;
 import java.io.IOException;
 import java.util.List;
+import java.util.Set;
 
 /** Photo management sheet shared by the library and the floating picker. */
 public final class FileActionsActivity extends Activity {
@@ -22,6 +23,7 @@ public final class FileActionsActivity extends Activity {
     private Library library;
     private EmojiFolders folders;
     private EmojiImage image;
+    private String folderName;
     private Bitmap thumbnail;
     private LinearLayout body;
     private EditText input;
@@ -34,19 +36,34 @@ public final class FileActionsActivity extends Activity {
         context.startActivity(intent);
     }
 
+    static void openFolder(Context context, String name) {
+        if (!EmojiFolders.custom(name)) {
+            Toast.makeText(context, "기본 폴더는 순서만 바꿀 수 있습니다.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent intent = new Intent(context, FileActionsActivity.class).putExtra("folder", name);
+        if (!(context instanceof Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
+    }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (state != null && state.getBoolean("submitting")) { finish(); return; }
         library = new Library(this);
         folders = new EmojiFolders(this);
-        try { image = library.selected(getIntent().getData()); }
-        catch (IllegalArgumentException e) {
-            Toast.makeText(this, "보관함에 파일이 없습니다.", Toast.LENGTH_SHORT).show();
-            finish();
-            return;
+        folderName = getIntent().getStringExtra("folder");
+        if (folderName == null) {
+            try { image = library.selected(getIntent().getData()); }
+            catch (IllegalArgumentException e) {
+                Toast.makeText(this, "보관함에 파일이 없습니다.", Toast.LENGTH_SHORT).show();
+                finish();
+                return;
+            }
+            thumbnail = image.thumbnail(dp(56));
+        } else if (!EmojiFolders.custom(folderName) || !folders.names().contains(folderName)) {
+            finish(); return;
         }
         getWindow().setGravity(Gravity.BOTTOM);
-        thumbnail = image.thumbnail(dp(56));
         Page initial = getIntent().getBooleanExtra("move", false) ? Page.MOVE : Page.MENU;
         show(state == null ? initial : Page.valueOf(state.getString("page", initial.name())));
         getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
@@ -72,18 +89,19 @@ public final class FileActionsActivity extends Activity {
         scroll.setBackground(paper);
         scroll.addView(body);
         setContentView(scroll);
-        setTitle(image.name());
+        setTitle(folderName == null ? image.name() : folderName);
         addHeader();
         switch (page) {
             case MENU:
-                menuAction("이름 편집", R.drawable.action_rename, LibraryViews.INK, Page.RENAME);
-                menuAction("폴더 이동", R.drawable.action_move, LibraryViews.INK, Page.MOVE);
-                menuAction("파일 삭제", R.drawable.action_delete, DELETE_RED, Page.DELETE);
+                menuAction(folderName == null ? "이름 편집" : "이름 수정", R.drawable.action_rename, LibraryViews.INK, Page.RENAME);
+                if (folderName == null) menuAction("폴더 이동", R.drawable.action_move, LibraryViews.INK, Page.MOVE);
+                menuAction(folderName == null ? "파일 삭제" : "폴더 삭제", R.drawable.action_delete, DELETE_RED, Page.DELETE);
                 divider();
                 break;
             case RENAME:
-                String stem = ImageName.stem(image.name());
-                body.addView(LibraryViews.label(this, "파일 이름 · 확장자 " + image.name().substring(stem.length()), 16, true));
+                String stem = folderName == null ? ImageName.stem(image.name()) : folderName;
+                String label = folderName == null ? "파일 이름 · 확장자 " + image.name().substring(stem.length()) : "폴더 이름";
+                body.addView(LibraryViews.label(this, label, 16, true));
                 input = new EditText(this);
                 input.setSingleLine();
                 input.setText(stem);
@@ -91,7 +109,10 @@ public final class FileActionsActivity extends Activity {
                 body.addView(input);
                 button("저장", () -> {
                     String draft = input.getText().toString();
-                    submit(() -> library.rename(image, draft), "이름을 변경했습니다.");
+                    submit(() -> {
+                        if (folderName == null) library.rename(image, draft);
+                        else folders.rename(folderName, draft);
+                    }, "이름을 변경했습니다.");
                 });
                 break;
             case MOVE:
@@ -108,7 +129,8 @@ public final class FileActionsActivity extends Activity {
                     body.addView(Widgets.text(this, "홈의 ‘새 폴더’에서 이동할 폴더를 만들어 주세요.", 15, false));
                 break;
             case DELETE:
-                showDeleteConfirmation();
+                if (folderName == null) showDeleteConfirmation();
+                else showFolderDeleteConfirmation();
                 return;
         }
         button("취소", this::finish);
@@ -141,15 +163,19 @@ public final class FileActionsActivity extends Activity {
         photo.setBackground(Widgets.shape(this, 0xfff3f4f5, 6));
         photo.setClipToOutline(true);
         photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        photo.setImageBitmap(thumbnail);
+        if (folderName == null) photo.setImageBitmap(thumbnail);
+        else {
+            photo.setScaleType(ImageView.ScaleType.CENTER);
+            photo.setImageResource(R.drawable.library_folder);
+        }
         int size = dp(page == Page.DELETE ? 44 : 56);
         header.addView(photo, size, size);
         LinearLayout labels = Widgets.column(this, 0);
         labels.setPadding(dp(12), 0, 0, 0);
-        TextView filename = LibraryViews.label(this, image.name(), 19, true);
+        TextView filename = LibraryViews.label(this, folderName == null ? image.name() : folderName, 19, true);
         filename.setAccessibilityHeading(true);
         labels.addView(filename);
-        if (page != Page.DELETE) {
+        if (page != Page.DELETE && folderName == null) {
             TextView folder = LibraryViews.label(this, folders.folderOf(image), 14, false);
             folder.setTextColor(LibraryViews.GRAY);
             labels.addView(folder);
@@ -194,6 +220,27 @@ public final class FileActionsActivity extends Activity {
         body.addView(actions);
     }
 
+    private void showFolderDeleteConfirmation() {
+        Set<String> members = folders.memberIds(folderName);
+        if (members.isEmpty()) {
+            body.addView(Widgets.text(this, "빈 폴더를 삭제할까요?", 18, true));
+            button("폴더 삭제 확인", () -> submit(() -> folders.delete(folderName, members, library), "폴더를 삭제했습니다."));
+            button("취소", this::finish);
+            return;
+        }
+        TextView question = LibraryViews.label(this, "폴더 안의 파일 " + members.size() + "개를 어떻게 할까요?", 20, true);
+        question.setSingleLine(false);
+        question.setPadding(0, dp(16), 0, dp(8));
+        body.addView(question);
+        body.addView(Widgets.text(this, "함께 삭제하면 이 폴더의 보관함 파일과 전송용 사본이 삭제됩니다. 갤러리 원본은 유지됩니다.", 15, false));
+        button("기본 폴더로 옮기고 폴더 삭제", () ->
+                submit(() -> folders.delete(folderName, null, library), "파일을 기본 폴더로 옮기고 폴더를 삭제했습니다."));
+        Button delete = confirmationButton("파일도 함께 삭제", true);
+        delete.setOnClickListener(v -> submit(() -> folders.delete(folderName, members, library), "폴더와 보관함 파일을 삭제했습니다."));
+        body.addView(delete, -1, -2);
+        button("취소", this::finish);
+    }
+
     private Button confirmationButton(String label, boolean destructive) {
         Button button = LibraryViews.action(this, label, destructive ? Color.WHITE : LibraryViews.INK);
         GradientDrawable shape = Widgets.shape(this, destructive ? DELETE_RED : Color.WHITE, 8);
@@ -224,7 +271,8 @@ public final class FileActionsActivity extends Activity {
                 Toast.makeText(getApplicationContext(), error == null ? success : error, Toast.LENGTH_SHORT).show();
                 if (isFinishing() || isDestroyed()) return;
                 submitting = false;
-                if (error == null || !image.exists()) { finish(); return; }
+                if (error == null || (image != null && !image.exists())) { finish(); return; }
+                if (folderName != null && page == Page.DELETE) { show(Page.DELETE); return; }
                 setControlsEnabled(body, true);
                 if (input != null) input.setError(error);
             });

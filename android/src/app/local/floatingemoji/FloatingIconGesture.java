@@ -2,7 +2,7 @@ package app.local.floatingemoji;
 
 /** Coordinates are screen pixels so moving the overlay does not move the touch origin. */
 final class FloatingIconGesture {
-    private boolean pending, dragging;
+    private boolean touching, pending, dragging;
     private float downX, downY;
     private int startX, startY, slop;
     int x, y;
@@ -13,6 +13,7 @@ final class FloatingIconGesture {
         startX = x = iconX;
         startY = y = iconY;
         slop = touchSlop;
+        touching = true;
         pending = true;
         dragging = false;
     }
@@ -35,8 +36,13 @@ final class FloatingIconGesture {
 
     boolean isTap() { return pending; }
     boolean isDragging() { return dragging; }
+    boolean isTouching() { return touching; }
+    void cancelMovement() { pending = dragging = false; }
+    boolean movedFromStart(int placedX, int placedY) {
+        return dragging && Math.hypot(placedX - startX, placedY - startY) > slop;
+    }
 
-    void end() { pending = dragging = false; }
+    void end() { touching = pending = dragging = false; }
 
     static int clamp(int value, int min, int max) {
         return Math.max(min, Math.min(value, max));
