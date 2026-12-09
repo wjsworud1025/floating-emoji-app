@@ -55,6 +55,10 @@ final class LibraryViews {
             b.setSingleLine(true);
             b.setSelected(selected);
             b.setOnClickListener(v -> pick.select(name));
+            if (EmojiFolders.custom(name)) b.setOnLongClickListener(v -> {
+                FileActionsActivity.openFolder(c, name);
+                return true;
+            });
             tab.addView(b);
             View indicator = divider(c);
             indicator.setBackgroundColor(selected ? INK : Color.TRANSPARENT);
@@ -74,7 +78,7 @@ final class LibraryViews {
             counts.put(folder, counts.getOrDefault(folder, 0) + 1);
         }
         counts.put(EmojiFolders.ALL, files.size());
-        ListView list = new ListView(c);
+        FolderListView list = new FolderListView(c);
         list.setDivider(new ColorDrawable(LINE));
         list.setDividerHeight(Widgets.dp(c, 1));
         list.setFooterDividersEnabled(false);
@@ -119,6 +123,7 @@ final class LibraryViews {
             manage.select(files.get(index));
             return true;
         });
+        list.enableFolders(names, folders, name -> FileActionsActivity.openFolder(c, name));
         return list;
     }
 

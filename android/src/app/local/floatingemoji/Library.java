@@ -45,8 +45,13 @@ final class Library {
     }
 
     List<EmojiImage> images() {
+        try { return readImages(); }
+        catch (IOException e) { return Collections.emptyList(); }
+    }
+
+    List<EmojiImage> readImages() throws IOException {
         File[] files = folder.listFiles(f -> f.isFile() && EmojiImage.mimeForName(f.getName()) != null);
-        if (files == null) return Collections.emptyList();
+        if (files == null) throw new IOException("보관함 파일 목록을 읽을 수 없습니다.");
         Arrays.sort(files, Comparator.comparingLong(File::lastModified).reversed().thenComparing(File::getName));
         List<EmojiImage> result = new ArrayList<>(files.length);
         for (File file : files) result.add(image(file));

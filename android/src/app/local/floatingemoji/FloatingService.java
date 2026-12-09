@@ -257,6 +257,10 @@ public final class FloatingService extends AccessibilityService
                 Target current = target();
                 if (current != null && current.editor.equals(owner)) FileActionsActivity.open(this, image, false);
                 hide();
+            }, folder -> {
+                Target current = target();
+                if (current != null && current.editor.equals(owner)) FileActionsActivity.openFolder(this, folder);
+                hide();
             }, () -> { hide(); update(); }, this::update);
         } else {
             FloatingSmileButton button = new FloatingSmileButton(this, FloatingIcon.selected(prefs));

@@ -72,6 +72,8 @@ public final class MainActivity extends Activity {
     }
 
     private void render() {
+        if (activeFolder != null && !EmojiFolders.ALL.equals(activeFolder) && !folders.names().contains(activeFolder))
+            activeFolder = null;
         LinearLayout root = Widgets.column(this, 0);
         rememberScroll();
         root.setBackgroundColor(Color.WHITE);
