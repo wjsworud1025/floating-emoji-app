@@ -324,7 +324,7 @@ public final class MainActivity extends Activity {
 
     private void choosePosition() {
         SharedPreferences prefs = getSharedPreferences("settings", MODE_PRIVATE);
-        String[] choices = {"왼쪽 · 키보드 가까이", "가운데 · 키보드 가까이", "오른쪽 · 키보드 가까이",
+        String[] choices = {"왼쪽 · 입력칸 가까이", "가운데 · 입력칸 가까이", "오른쪽 · 입력칸 가까이",
                 "왼쪽 · 중간 높이", "가운데 · 중간 높이", "오른쪽 · 중간 높이",
                 "왼쪽 · 높게", "가운데 · 높게", "오른쪽 · 높게"};
         TextView guide = Widgets.text(this, "카카오톡에서 플로팅 아이콘을 길게 누르세요. 아이콘 둘레에 테두리가 나타나면 원하는 위치로 끌고 손을 떼세요.", 15, false);

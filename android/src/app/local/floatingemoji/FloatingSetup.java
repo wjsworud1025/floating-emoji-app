@@ -103,7 +103,7 @@ final class FloatingSetup {
         if (consented()) {
             boolean enabled = systemEnabled();
             AlertDialog.Builder manage = new AlertDialog.Builder(activity).setTitle("카카오톡 플로팅")
-                    .setMessage(enabled ? "켜져 있습니다. 카카오톡 일반채팅에서 키보드를 열면 보관함 버튼이 나타납니다."
+                    .setMessage(enabled ? "켜져 있습니다. 카카오톡 일반채팅을 열면 입력칸 위에 보관함 버튼이 나타납니다. 키보드를 열거나 닫으면 위치가 자동으로 바뀝니다."
                             : "Android 접근성 설정의 설치된 앱에서 ‘플로팅 이모지 · 카카오톡 핫키’를 선택하고 사용을 켜 주세요.")
                     .setNegativeButton("닫기", null)
                     .setNeutralButton("플로팅 끄기", (d, w) -> {

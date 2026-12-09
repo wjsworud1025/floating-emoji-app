@@ -96,25 +96,25 @@ public class DeviceLogic {
             GifScaler.resize(new File(args[0]), new File(args[1]), Integer.parseInt(args[2]));
             return;
         }
-        KeyboardSettling k = new KeyboardSettling();
-        if (k.ready(1100, 0) || k.ready(980, 90) || k.ready(720, 190) || k.ready(720, 349)
-                || !k.ready(720, 350)) throw new AssertionError("opening sequence");
-        if (k.ready(640, 400) || !k.ready(640, 560)) throw new AssertionError("keyboard resizing");
-        k.reset();
-        if (k.ready(640, 900) || k.ready(640, 1149) || !k.ready(640, 1150))
-            throw new AssertionError("close/reopen");
+        if (ChatOverlayPosition.bottom(1020, 48, -1, 8) != 1012
+                || ChatOverlayPosition.bottom(1020, 48, 720, 8) != 664
+                || ChatOverlayPosition.bottom(660, 48, 720, 8) != 652
+                || ChatOverlayPosition.bottom(610, 98, 720, 8) != 602
+                || ChatOverlayPosition.bottom(660, 48, -1, 8) != 652
+                || ChatOverlayPosition.bottom(1020, 48, -1, 8) != 1012)
+            throw new AssertionError("overlay must follow the composer as the IME opens or closes");
     }
 }
 """, encoding="utf-8")
         subprocess.run([javac, "-encoding", "UTF-8", "-d", cls.dir, JAVA_SRC / "GifScaler.java",
-                        JAVA_SRC / "KeyboardSettling.java", JAVA_SRC / "FloatingIconGesture.java",
+                        JAVA_SRC / "ChatOverlayPosition.java", JAVA_SRC / "FloatingIconGesture.java",
                         JAVA_SRC / "ImageName.java", JAVA_SRC / "WebpAnimation.java",
                         JAVA_SRC / "FloatingAccess.java", harness], check=True)
 
     def run_java(self, *args):
         subprocess.run([self.java, "-cp", self.dir, "app.local.floatingemoji.DeviceLogic", *args], check=True)
 
-    def test_keyboard_stability(self):
+    def test_overlay_position_with_and_without_keyboard(self):
         self.run_java()
 
     def test_floating_icon_drag(self):
