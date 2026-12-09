@@ -332,7 +332,8 @@ public final class MainActivity extends Activity {
         guide.setPadding(padding, padding, padding, 0);
         new AlertDialog.Builder(this).setTitle("플로팅 버튼 위치").setView(guide)
                 .setSingleChoiceItems(choices, prefs.contains("overlayX") ? -1 : prefs.getInt("overlayPosition", 0), (dialog, index) -> {
-                    prefs.edit().remove("overlayX").remove("overlayY").putInt("overlayPosition", index).apply();
+                    prefs.edit().remove("overlayX").remove("overlayY").remove("overlayScreenY")
+                            .putInt("overlayPosition", index).apply();
                     dialog.dismiss();
                     status = "플로팅 위치 · " + choices[index];
                     render();

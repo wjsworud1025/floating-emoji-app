@@ -1,6 +1,7 @@
 package app.local.floatingemoji;
 
 import android.accessibilityservice.AccessibilityService;
+import android.animation.ValueAnimator;
 import android.app.KeyguardManager;
 import android.content.*;
 import android.graphics.PixelFormat;
@@ -20,8 +21,15 @@ public final class FloatingService extends AccessibilityService
     private final Runnable afterWindowTransition = this::update;
     private final FloatingIconGesture gesture = new FloatingIconGesture();
     private final Rect iconRange = new Rect();
+    private int homeTop, homeBottom;
+    private final OverlaySlide slide = new OverlaySlide();
+    private final Choreographer.FrameCallback slideFrame = this::moveFrame;
+    private int goalY;
+    private long lastFrameNanos;
+    private boolean sliding;
     private EmojiFolders folders;
     private View overlay;
+    private int overlayWindowId = -1;
     private AccessibilityNodeInfo owner;
     private AccessibilityNodeInfo chatEditor;
     private boolean entranceShown;
@@ -55,7 +63,8 @@ public final class FloatingService extends AccessibilityService
             FloatingIcon icon = FloatingIcon.selected(preferences);
             if (overlay instanceof FloatingSmileButton) ((FloatingSmileButton) overlay).setImageResource(icon.drawable);
             else if (overlay instanceof FloatingFolderPanel) ((FloatingFolderPanel) overlay).setIcon(icon);
-        } else if ("overlayPosition".equals(key) || "overlayX".equals(key) || "overlayY".equals(key)) {
+        } else if ("overlayPosition".equals(key) || "overlayX".equals(key) || "overlayY".equals(key)
+                || "overlayScreenY".equals(key)) {
             handler.removeCallbacks(refresh);
             handler.post(refresh);
         }
@@ -63,6 +72,12 @@ public final class FloatingService extends AccessibilityService
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if (windows == null || !allowed(this)) return;
         int type = event.getEventType();
+        // Moving our own window must not trigger another accessibility tree scan each frame.
+        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED && overlay != null
+                && event.getWindowChanges() == AccessibilityEvent.WINDOWS_CHANGE_BOUNDS) {
+            if (overlayWindowId < 0) overlayWindowId = overlay.createAccessibilityNodeInfo().getWindowId();
+            if (overlayWindowId >= 0 && event.getWindowId() == overlayWindowId) return;
+        }
         boolean kakao = KAKAO.contentEquals(event.getPackageName() == null ? "" : event.getPackageName());
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && !kakao) return;
         if (expanded && kakao && type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) hide();
@@ -76,11 +91,12 @@ public final class FloatingService extends AccessibilityService
     private static final class Target {
         final AccessibilityNodeInfo editor;
         final Rect chatBounds;
-        final int bottom;
-        Target(AccessibilityNodeInfo editor, Rect chatBounds, int bottom) {
+        final Rect field, ime;
+        Target(AccessibilityNodeInfo editor, Rect chatBounds, Rect field, Rect ime) {
             this.editor = editor;
             this.chatBounds = chatBounds;
-            this.bottom = bottom;
+            this.field = field;
+            this.ime = ime;
         }
     }
     private Target target() {
@@ -105,9 +121,8 @@ public final class FloatingService extends AccessibilityService
             if (!Rect.intersects(chat, field)) continue;
             boolean overlapsIme = !ime.isEmpty() && ime.left < chat.right && ime.right > chat.left
                     && ime.bottom > chat.top;
-            int bottom = ChatOverlayPosition.bottom(field.top, field.height(), overlapsIme ? ime.top : -1,
-                    dp(8));
-            return new Target(editor, chat, bottom);
+            if (!overlapsIme) ime.setEmpty();
+            return new Target(editor, chat, field, ime);
         }
         return null;
     }
@@ -122,17 +137,48 @@ public final class FloatingService extends AccessibilityService
         }
         if (overlay == null) show(t, false);
         else {
+            if (gesture.isTouching()) return;
             WindowManager.LayoutParams layout = layout(t);
             if (layout == null) {
                 if (expanded) show(t, false);
                 else hide();
                 return;
             }
-            if (layout.x != lastX || layout.y != lastY || layout.height != lastHeight || layout.width != lastWidth) {
-                track(layout);
-                windows.updateViewLayout(overlay, layout);
-            }
+            goalY = layout.y;
+            if (overlay instanceof FloatingSmileButton && ValueAnimator.areAnimatorsEnabled()) {
+                layout.y = lastY;
+                if (!sliding && goalY != lastY) {
+                    slide.reset(lastY);
+                    lastFrameNanos = System.nanoTime();
+                    sliding = true;
+                    Choreographer.getInstance().postFrameCallback(slideFrame);
+                }
+            } else stopSlide();
+            applyLayout(layout);
         }
+    }
+
+    private void moveFrame(long frameNanos) {
+        if (!sliding) return;
+        if (frameNanos > lastFrameNanos) {
+            WindowManager.LayoutParams p = (WindowManager.LayoutParams)overlay.getLayoutParams();
+            p.y = slide.advance(goalY, (frameNanos - lastFrameNanos) / 1_000_000_000.0);
+            lastFrameNanos = frameNanos;
+            applyLayout(p);
+        }
+        sliding = !slide.settledAt(goalY);
+        if (sliding) Choreographer.getInstance().postFrameCallback(slideFrame);
+    }
+
+    private void stopSlide() {
+        if (sliding) Choreographer.getInstance().removeFrameCallback(slideFrame);
+        sliding = false;
+    }
+
+    private void applyLayout(WindowManager.LayoutParams p) {
+        if (p.x == lastX && p.y == lastY && p.height == lastHeight && p.width == lastWidth) return;
+        track(p);
+        windows.updateViewLayout(overlay, p);
     }
     private int dp(int value) { return Widgets.dp(this, value); }
     private WindowManager.LayoutParams layout(Target target) {
@@ -142,11 +188,14 @@ public final class FloatingService extends AccessibilityService
         android.graphics.Insets safe = metrics.getWindowInsets()
                 .getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
         // Leave the chat composer and send control accessible.
-        int availableBottom = Math.min(Math.min(target.bottom, target.chatBounds.bottom) - bounds.top,
+        boolean custom = prefs.contains("overlayX") && (prefs.contains("overlayScreenY") || prefs.contains("overlayY"));
+        int keyboardTop = target.ime.isEmpty() ? -1 : target.ime.top;
+        int limit = custom && !panel ? target.field.top - dp(8) :
+                ChatOverlayPosition.bottom(target.field.top, target.field.height(), keyboardTop, dp(8));
+        int availableBottom = Math.min(Math.min(limit, target.chatBounds.bottom) - bounds.top,
                 bounds.height() - safe.bottom);
         int safeTop = Math.max(safe.top, target.chatBounds.top - bounds.top);
         int position = prefs.getInt("overlayPosition", 0);
-        boolean custom = prefs.contains("overlayX") && prefs.contains("overlayY");
         int rise = custom ? 0 : dp(64 * (position / 3));
         int iconSize = dp(FloatingSmileButton.TOUCH_SIZE_DP);
         int bottom = availableBottom - Math.min(rise, Math.max(0, availableBottom - safeTop - (panel ? dp(180) : iconSize) - dp(8)));
@@ -165,14 +214,28 @@ public final class FloatingService extends AccessibilityService
         p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
         p.gravity = Gravity.TOP | Gravity.LEFT;
         int right = left + available - p.width;
-        int lowest = availableBottom - height;
-        if (!panel) iconRange.set(left, safeTop, right, lowest);
-        if (gesture.isDragging() && !panel) {
-            p.x = FloatingIconGesture.clamp(gesture.x, left, right);
-            p.y = FloatingIconGesture.clamp(gesture.y, safeTop, lowest);
-        } else if (custom) {
+        if (!panel) {
+            homeTop = safe.top;
+            homeBottom = bounds.height() - safe.bottom - height;
+            iconRange.set(left, safeTop, right, Math.min(homeBottom, target.chatBounds.bottom - bounds.top - height));
+        }
+        if (custom) {
             p.x = left + Math.round((right - left) * prefs.getFloat("overlayX", 0));
-            p.y = safeTop + Math.round((lowest - safeTop) * prefs.getFloat("overlayY", 1));
+            float fraction = prefs.getFloat("overlayScreenY", -1);
+            if (fraction < 0) {
+                // Old placements were relative to the area above the composer.
+                int restingLimit = keyboardTop < 0 ? availableBottom :
+                        bounds.height() - safe.bottom - target.field.height() - dp(8);
+                int legacyY = safeTop + Math.round((restingLimit - iconSize - safeTop) * prefs.getFloat("overlayY", 1));
+                fraction = FloatingIconGesture.fraction(legacyY, safe.top, bounds.height() - safe.bottom - iconSize, 1);
+                if (!panel && keyboardTop < 0)
+                    prefs.edit().putFloat("overlayScreenY", fraction).apply();
+            }
+            int homeY = safe.top + Math.round((bounds.height() - safe.bottom - height - safe.top) * fraction);
+            boolean crossesIme = !target.ime.isEmpty() && p.x + bounds.left < target.ime.right
+                    && p.x + bounds.left + p.width > target.ime.left;
+            p.y = ChatOverlayPosition.avoidKeyboard(homeY, height, availableBottom,
+                    crossesIme ? keyboardTop - bounds.top : -1, target.ime.bottom - bounds.top, dp(8), safeTop);
         } else {
             p.x = left + (right - left) * (position % 3) / 2;
             p.y = bottom - height;
@@ -223,6 +286,8 @@ public final class FloatingService extends AccessibilityService
     private boolean touchIcon(View button, MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                stopSlide();
+                iconRange.bottom = Math.max(iconRange.bottom, lastY);
                 ((FloatingSmileButton) button).settle();
                 gesture.start(event.getRawX(), event.getRawY(), lastX, lastY,
                         ViewConfiguration.get(this).getScaledTouchSlop());
@@ -242,24 +307,29 @@ public final class FloatingService extends AccessibilityService
                 }
                 if (event.getActionMasked() == MotionEvent.ACTION_UP) {
                     boolean tap = gesture.isTap();
-                    if (gesture.isDragging()) {
-                        update(); // Discard the drop if focus or keyboard geometry changed.
-                        if (button != overlay) return true;
+                    if (gesture.movedFromStart(lastX, lastY)) {
+                        Target current = target();
+                        if (current == null || !current.editor.equals(owner)) { hide(); update(); return true; }
                         float x = FloatingIconGesture.fraction(lastX, iconRange.left, iconRange.right,
                                 prefs.getFloat("overlayX", (prefs.getInt("overlayPosition", 0) % 3) / 2f));
-                        float y = FloatingIconGesture.fraction(lastY, iconRange.top, iconRange.bottom,
-                                prefs.getFloat("overlayY", 1));
-                        prefs.edit().putFloat("overlayX", x).putFloat("overlayY", y).apply();
+                        float y = FloatingIconGesture.fraction(lastY, homeTop, homeBottom,
+                                prefs.getFloat("overlayScreenY", 1));
+                        prefs.edit().putFloat("overlayX", x).putFloat("overlayScreenY", y).remove("overlayY").apply();
                     }
                     endGesture();
                     if (tap) button.performClick();
+                    else update();
                 }
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
+                handler.removeCallbacks(longPress);
+                button.setSelected(false);
+                button.setStateDescription(null);
+                gesture.cancelMovement();
+                break;
             case MotionEvent.ACTION_CANCEL:
-                boolean restore = gesture.isDragging();
                 endGesture();
-                if (restore) update();
+                update();
                 break;
         }
         return true;
@@ -296,9 +366,11 @@ public final class FloatingService extends AccessibilityService
         }
     }
     private void hide() {
+        stopSlide();
         endGesture();
         if (overlay != null) windows.removeViewImmediate(overlay);
         overlay = null;
+        overlayWindowId = -1;
         owner = null;
         expanded = false;
     }

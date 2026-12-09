@@ -59,22 +59,48 @@ public class DeviceLogic {
             g.move(23, 33);
             if (!g.isTap() || g.isDragging()) throw new AssertionError("tap with jitter");
             g.move(29, 30);
-            if (g.activate() || g.isTap() || g.x != 100) throw new AssertionError("early swipe");
+            if (g.activate() || g.isTap() || !g.isTouching() || g.x != 100) throw new AssertionError("early swipe");
             g.start(20, 30, 100, 200, 8);
-            if (!g.activate() || g.isTap()) throw new AssertionError("long press");
+            if (!g.activate() || g.isTap() || g.movedFromStart(100, 200)) throw new AssertionError("long press");
             g.move(95, 140);
             if (g.x != 175 || g.y != 310) throw new AssertionError("drag offset");
             g.move(93, 150);
-            if (g.x != 173 || g.y != 320) throw new AssertionError("release coordinates");
+            if (g.x != 173 || g.y != 320 || !g.movedFromStart(g.x, g.y)) throw new AssertionError("release coordinates");
+            g.cancelMovement();
+            if (!g.isTouching() || g.isDragging() || g.isTap()) throw new AssertionError("multi-touch pause");
             g.end();
             g.move(300, 300);
-            if (g.activate() || g.isTap() || g.isDragging() || g.x != 173)
+            if (g.activate() || g.isTap() || g.isDragging() || g.isTouching() || g.x != 173)
                 throw new AssertionError("cancelled or finished touch");
             if (FloatingIconGesture.fraction(173, 73, 273, 0) != 0.5f
                     || FloatingIconGesture.fraction(10, 10, 10, 0.75f) != 0.75f
                     || FloatingIconGesture.clamp(-3, 10, 40) != 10
                     || FloatingIconGesture.clamp(52, 10, 40) != 40)
                 throw new AssertionError("safe area");
+            return;
+        }
+        if (args.length == 1 && args[0].equals("slide")) {
+            OverlaySlide slide = new OverlaySlide();
+            for (int hz : new int[]{60, 120}) {
+                slide.reset(900);
+                int y = 900;
+                for (int frame = 0; frame < hz; frame++) {
+                    int next = slide.advance(400, 1.0/hz);
+                    if (next > y || next < 400 || (frame == 0 && next == 400)) throw new AssertionError("open");
+                    y = next;
+                    if (y < 650) break;
+                }
+                for (int frame = 0; frame < hz; frame++) {
+                    if (slide.advance(900, 1.0/hz) > 900) throw new AssertionError("overshoot on reversal");
+                }
+                if (!slide.settledAt(900)) throw new AssertionError("return to original position");
+            }
+            if (ChatOverlayPosition.avoidKeyboard(300, 48, 610, 670, 1000, 8, 24) != 300
+                    || ChatOverlayPosition.avoidKeyboard(900, 48, 610, 670, 1000, 8, 24) != 562
+                    || ChatOverlayPosition.avoidKeyboard(900, 48, 1012, -1, 0, 8, 24) != 900
+                    || ChatOverlayPosition.avoidKeyboard(660, 48, 1012, 690, 830, 8, 24) != 634
+                    || ChatOverlayPosition.avoidKeyboard(900, 48, 1012, 690, 830, 8, 24) != 900)
+                throw new AssertionError("custom placement, keyboard avoidance or restoration");
             return;
         }
         if (args.length > 0 && args[0].equals("webp")) {
@@ -107,7 +133,8 @@ public class DeviceLogic {
 }
 """, encoding="utf-8")
         subprocess.run([javac, "-encoding", "UTF-8", "-d", cls.dir, JAVA_SRC / "GifScaler.java",
-                        JAVA_SRC / "ChatOverlayPosition.java", JAVA_SRC / "FloatingIconGesture.java",
+                        JAVA_SRC / "ChatOverlayPosition.java", JAVA_SRC / "OverlaySlide.java",
+                        JAVA_SRC / "FloatingIconGesture.java",
                         JAVA_SRC / "ImageName.java", JAVA_SRC / "WebpAnimation.java",
                         JAVA_SRC / "FloatingAccess.java", harness], check=True)
 
@@ -119,6 +146,9 @@ public class DeviceLogic {
 
     def test_floating_icon_drag(self):
         self.run_java("drag")
+
+    def test_slide_reversal_and_custom_placement(self):
+        self.run_java("slide")
 
     def test_floating_permission_states(self):
         self.run_java("permission")
